@@ -10,9 +10,11 @@ export default function PortalSplash({ leaving = false }) {
       className={`fixed inset-0 z-[3000] bg-white flex flex-col items-center justify-center transition-opacity duration-500 ${leaving ? 'opacity-0 pointer-events-none' : 'opacity-100'}`}
     >
       {/* Same picture, blurred, fills the screen around it on a phone */}
-      <img src="./portal-welcome.webp" alt="" aria-hidden="true" className="absolute inset-0 w-full h-full object-cover scale-110 blur-2xl opacity-60 sm:hidden" />
+      <img src="./portal-welcome-m.webp" alt="" aria-hidden="true" className="absolute inset-0 w-full h-full object-cover scale-110 blur-2xl opacity-60 sm:hidden" />
       <img
         src="./portal-welcome.webp"
+        srcSet="./portal-welcome-m.webp 900w, ./portal-welcome.webp 1600w"
+        sizes="(max-width: 640px) 300px, 100vw"
         alt=""
         fetchpriority="high"
         className="relative w-full max-h-full object-contain shadow-2xl sm:shadow-none sm:object-cover sm:h-full"
