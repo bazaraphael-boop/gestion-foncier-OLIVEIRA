@@ -466,6 +466,39 @@ function PlaceCard({ place, onOpen }) {
   );
 }
 
+/* ─────────────── Background: drone views of the concession, in a loop ─────────────── */
+
+const BACKGROUNDS = ['./portal-bg-1.webp', './portal-bg-2.webp', './portal-bg-3.webp'];
+const SLIDE_MS = 7000;
+
+function BackgroundSlideshow() {
+  const [index, setIndex] = useState(0);
+  useEffect(() => {
+    const t = setInterval(() => setIndex((i) => (i + 1) % BACKGROUNDS.length), SLIDE_MS);
+    return () => clearInterval(t);
+  }, []);
+  return (
+    <div className="fixed inset-0 z-0 overflow-hidden bg-[#07603a]" aria-hidden="true">
+      {BACKGROUNDS.map((src, i) => (
+        <img
+          key={src}
+          src={src}
+          alt=""
+          loading={i === 0 ? 'eager' : 'lazy'}
+          className={`portal-bg-slide absolute inset-0 w-full h-full object-cover transition-opacity duration-[1500ms] ease-in-out ${i === index ? 'opacity-100 portal-bg-active' : 'opacity-0'}`}
+        />
+      ))}
+      {/* Green at the top for the title, darker below so the white panels stand out */}
+      <div className="absolute inset-0" style={{ background: 'linear-gradient(180deg, rgba(7,96,58,0.78) 0%, rgba(7,96,58,0.35) 30%, rgba(0,0,0,0.25) 60%, rgba(0,0,0,0.55) 100%)' }} />
+      <style>{`
+        .portal-bg-active { animation: portal-kenburns ${SLIDE_MS + 1500}ms ease-out both; }
+        @keyframes portal-kenburns { from { transform: scale(1.12) translate3d(-1.5%, 0, 0); } to { transform: scale(1) translate3d(0, 0, 0); } }
+        @media (prefers-reduced-motion: reduce) { .portal-bg-active { animation: none; } .portal-bg-slide { transition: none; } }
+      `}</style>
+    </div>
+  );
+}
+
 /* ─────────────── Page ─────────────── */
 
 export default function PortalPage() {
@@ -539,17 +572,10 @@ export default function PortalPage() {
   const settings = data?.settings;
 
   return (
-    <div className="fixed inset-0 overflow-y-auto overscroll-contain bg-[#f3f5f4] font-sans text-slate-900">
+    <div className="fixed inset-0 overflow-y-auto overscroll-contain font-sans text-slate-900">
+      <BackgroundSlideshow />
       {/* Banner */}
-      <header className="relative text-white pt-[env(safe-area-inset-top)] overflow-hidden" style={{ background: `linear-gradient(160deg, #07603a 0%, ${GREEN} 55%, #11a55a 100%)` }}>
-        <svg className="absolute inset-0 w-full h-full opacity-[0.07]" aria-hidden="true">
-          <defs>
-            <pattern id="portal-grid" width="56" height="56" patternUnits="userSpaceOnUse">
-              <rect x="10" y="10" width="36" height="36" rx="8" fill="none" stroke="#fff" strokeWidth="2" />
-            </pattern>
-          </defs>
-          <rect width="100%" height="100%" fill="url(#portal-grid)" />
-        </svg>
+      <header className="relative z-10 text-white pt-[env(safe-area-inset-top)] [text-shadow:0_2px_12px_rgba(0,0,0,0.45)]">
         <div className="relative max-w-3xl mx-auto px-5 pt-8 pb-28 sm:pt-12 sm:pb-32 flex items-start gap-4">
           <div className="flex-1 min-w-0">
             <h1 className="font-extrabold uppercase tracking-tight leading-[0.95] text-[44px] sm:text-[72px]">{settings?.title || 'Nos tarifs'}</h1>
@@ -559,7 +585,7 @@ export default function PortalPage() {
         </div>
       </header>
 
-      <main className="relative max-w-3xl mx-auto px-4 -mt-24 sm:-mt-28 pb-6 space-y-8">
+      <main className="relative z-10 max-w-3xl mx-auto px-4 -mt-24 sm:-mt-28 pb-8 space-y-6">
         {!data && !failed && (
           <div role="status" className="bg-white rounded-2xl p-10 flex items-center justify-center gap-2 text-slate-600 text-[14px] shadow-lg">
             <Loader2 className="w-5 h-5 animate-spin" /> Chargement des tarifs…
@@ -579,10 +605,10 @@ export default function PortalPage() {
           <>
             <PriceGrid settings={settings} onSelect={(f) => openMap(f)} />
 
-            {settings.intro && <p className="text-center text-[15px] text-slate-700 max-w-xl mx-auto">{settings.intro}</p>}
+            {settings.intro && <p className="text-center text-[15px] font-semibold text-white max-w-xl mx-auto [text-shadow:0_1px_8px_rgba(0,0,0,0.6)]">{settings.intro}</p>}
 
             {data.places.length > 0 && (
-              <section>
+              <section className="bg-white/95 backdrop-blur-sm rounded-2xl p-4 sm:p-5 shadow-[0_20px_50px_-20px_rgba(0,0,0,0.55)]">
                 <h2 className="font-extrabold uppercase text-[20px] sm:text-[24px] tracking-tight" style={{ color: GREEN }}>Visitez les lieux</h2>
                 <p className="text-[13.5px] text-slate-600 mb-3">Photos et vidéos prises sur place.</p>
                 <div className="-mx-4 px-4 flex gap-3 overflow-x-auto snap-x snap-mandatory pb-2">
@@ -593,7 +619,7 @@ export default function PortalPage() {
               </section>
             )}
 
-            <section>
+            <section className="bg-white/95 backdrop-blur-sm rounded-2xl p-4 sm:p-5 shadow-[0_20px_50px_-20px_rgba(0,0,0,0.55)]">
               <h2 className="font-extrabold uppercase text-[20px] sm:text-[24px] tracking-tight" style={{ color: GREEN }}>Trouvez votre terrain</h2>
               <p className="text-[13.5px] text-slate-600 mb-3 flex gap-1.5">
                 <Hand className="w-4 h-4 flex-shrink-0 mt-0.5" style={{ color: GREEN }} />
@@ -637,7 +663,7 @@ export default function PortalPage() {
 
       {/* Contacts, as on the price sheet */}
       {settings && (settings.phones.length > 0 || settings.address) && (
-        <footer className="grid sm:grid-cols-2 pb-[env(safe-area-inset-bottom)]">
+        <footer className="relative z-10 grid sm:grid-cols-2 pb-[env(safe-area-inset-bottom)]">
           {settings.phones.length > 0 && (
             <div className="bg-[#f5a50b] px-5 py-5 flex items-center gap-4">
               <span className="w-14 h-14 rounded-full border-[3px] border-white flex items-center justify-center flex-shrink-0">
