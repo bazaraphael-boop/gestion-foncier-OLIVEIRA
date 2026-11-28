@@ -81,7 +81,6 @@ const formatsToForm = (formats) =>
 
 function PricesTab({ settings, onSaved }) {
   const [form, setForm] = useState(() => ({
-    brandName: settings.brandName || '',
     logoPath: settings.logoPath || null,
     title: settings.title || '',
     subtitle: settings.subtitle || '',
@@ -135,7 +134,6 @@ function PricesTab({ settings, onSaved }) {
     try {
       if (settings.logoPath && settings.logoPath !== form.logoPath) removeMediaFile(settings.logoPath).catch(() => {});
       await savePortalSettings({
-        brandName: form.brandName.trim().slice(0, 60),
         logoPath: form.logoPath,
         title: form.title.trim().slice(0, 40),
         subtitle: form.subtitle.trim().slice(0, 80),
@@ -236,10 +234,7 @@ function PricesTab({ settings, onSaved }) {
           <input value={form.paymentNote} onChange={(e) => set('paymentNote', e.target.value)} className={inputClass} />
         </label>
         <div className="flex items-end gap-3">
-          <label className="block flex-1 min-w-0">
-            <span className={labelClass}>Nom de la marque</span>
-            <input value={form.brandName} onChange={(e) => set('brandName', e.target.value)} className={inputClass} />
-          </label>
+          <span className="flex-1 min-w-0 text-[12px] text-slate-600">Logo en haut à droite (facultatif)</span>
           <div className="w-14 h-14 rounded-lg border border-slate-200 bg-slate-50 flex items-center justify-center overflow-hidden flex-shrink-0">
             {form.logoPath ? <img src={mediaUrl(form.logoPath)} alt="Logo" className="w-full h-full object-contain" /> : <span className="text-[10px] text-slate-400">logo</span>}
           </div>

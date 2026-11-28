@@ -13,7 +13,6 @@ export const PRICE_BANDS = [
 ];
 
 export const DEFAULT_PORTAL_SETTINGS = {
-  brandName: 'Investir à Muanda',
   logoPath: null,
   title: 'Nos tarifs',
   subtitle: 'Suivant la distance de l’Océan',

@@ -316,15 +316,7 @@ export default function PortalPage() {
             <h1 className="font-extrabold uppercase tracking-tight leading-[0.95] text-[44px] sm:text-[72px]">{settings?.title || 'Nos tarifs'}</h1>
             <p className="font-bold text-[#e9f542] text-[22px] sm:text-[34px] leading-tight mt-2 max-w-md">{settings?.subtitle || 'Suivant la distance de l’Océan'}</p>
           </div>
-          {settings?.logoPath ? (
-            <img src={mediaUrl(settings.logoPath)} alt={settings.brandName} className="w-20 h-20 sm:w-28 sm:h-28 object-contain flex-shrink-0" />
-          ) : (
-            settings?.brandName && (
-              <div className="w-20 h-20 sm:w-28 sm:h-28 rounded-full bg-[#f5b40b] border-4 border-white/90 flex items-center justify-center text-center flex-shrink-0 shadow-lg">
-                <span className="font-extrabold text-[11px] sm:text-[14px] leading-tight text-slate-950 px-1.5">{settings.brandName}</span>
-              </div>
-            )
-          )}
+          {settings?.logoPath && <img src={mediaUrl(settings.logoPath)} alt="Logo" className="w-20 h-20 sm:w-28 sm:h-28 object-contain flex-shrink-0" />}
         </div>
       </header>
 
