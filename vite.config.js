@@ -64,7 +64,7 @@ export default defineConfig({
         manualChunks(id) {
           if (id.includes('node_modules')) {
             if (id.includes('leaflet')) return 'vendor-leaflet';
-            if (id.includes('@turf')) return 'vendor-turf';
+            // @turf is left to Rollup: each page gets only the functions it uses (the client portal needs few)
             if (id.includes('@supabase')) return 'vendor-supabase';
             if (id.includes('lucide-react')) return 'vendor-icons';
           }

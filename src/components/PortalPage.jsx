@@ -7,10 +7,9 @@ import { Loader2, WifiOff, X, Phone, MessageCircle, ChevronLeft, ChevronRight, C
 import { COASTAL_ZONES, OCEAN_COASTLINE_LEAFLET } from '../utils/coastalZones';
 import { fetchPortalData, mediaUrl } from '../services/portalService';
 import { estimateAt, formatUsd, pricedBands, PRICE_BANDS } from '../utils/portalPricing';
-import { parseKMLToGeoJSON, extractMainConcessionPolygon } from '../utils/kmlParser';
 import PortalSplash from './PortalSplash';
 
-const SPLASH_MIN_MS = 1800;
+const SPLASH_MIN_MS = 900;
 
 // Public client portal (…/?portail), without an account. Same look as the Concession's price sheet:
 // green banner, price grid per lot format and distance from the ocean, contacts at the bottom.
@@ -468,23 +467,31 @@ function PlaceCard({ place, onOpen }) {
 
 /* ─────────────── Background: drone views of the concession, in a loop ─────────────── */
 
-const BACKGROUNDS = ['./portal-bg-1.webp', './portal-bg-2.webp', './portal-bg-3.webp'];
+// Light copies (820 px) for phones, full size for wide screens
+const BACKGROUNDS = [1, 2, 3].map((n) => ({ src: `./portal-bg-${n}.webp`, srcSet: `./portal-bg-${n}-m.webp 820w, ./portal-bg-${n}.webp 1366w` }));
 const SLIDE_MS = 7000;
 
 function BackgroundSlideshow() {
   const [index, setIndex] = useState(0);
+  // Images are added one at a time: the next one only starts loading once the first is shown
+  const [mounted, setMounted] = useState(1);
   useEffect(() => {
     const t = setInterval(() => setIndex((i) => (i + 1) % BACKGROUNDS.length), SLIDE_MS);
     return () => clearInterval(t);
   }, []);
+  useEffect(() => {
+    setMounted((m) => Math.min(BACKGROUNDS.length, Math.max(m, index + 2)));
+  }, [index]);
   return (
     <div className="fixed inset-0 z-0 overflow-hidden bg-[#07603a]" aria-hidden="true">
-      {BACKGROUNDS.map((src, i) => (
+      {BACKGROUNDS.slice(0, mounted).map(({ src, srcSet }, i) => (
         <img
           key={src}
           src={src}
+          srcSet={srcSet}
+          sizes="(max-width: 640px) 270px, 100vw"
           alt=""
-          loading={i === 0 ? 'eager' : 'lazy'}
+          decoding="async"
           className={`portal-bg-slide absolute inset-0 w-full h-full object-cover transition-opacity duration-[1500ms] ease-in-out ${i === index ? 'opacity-100 portal-bg-active' : 'opacity-0'}`}
         />
       ))}
@@ -547,7 +554,10 @@ export default function PortalPage() {
       .then(async (d) => {
         // Concession not readable yet: the official outline shipped with the app
         if (!d.concession) {
-          const { DEFAULT_KML_DATA } = await import('../data/defaultConcession');
+          const [{ DEFAULT_KML_DATA }, { parseKMLToGeoJSON, extractMainConcessionPolygon }] = await Promise.all([
+            import('../data/defaultConcession'),
+            import('../utils/kmlParser')
+          ]);
           d.concession = extractMainConcessionPolygon(parseKMLToGeoJSON(DEFAULT_KML_DATA));
         }
         setData(d);

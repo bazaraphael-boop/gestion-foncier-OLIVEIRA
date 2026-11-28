@@ -1,10 +1,11 @@
 import { StrictMode, lazy, Suspense } from 'react'
 import { createRoot } from 'react-dom/client'
 import './index.css'
-import App from './App.jsx'
 import ErrorBoundary from './components/ErrorBoundary.jsx'
 import PortalSplash from './components/PortalSplash.jsx'
-import VerifyRelevePage from './components/VerifyRelevePage.jsx'
+// Each page loads only its own code: the client portal no longer downloads the whole admin app
+const App = lazy(() => import('./App.jsx'))
+const VerifyRelevePage = lazy(() => import('./components/VerifyRelevePage.jsx'))
 
 // Clickjacking protection: the app refuses to run inside another site's frame
 if (window.top !== window.self) {
@@ -42,17 +43,24 @@ createRoot(document.getElementById('root')).render(
         <Suspense fallback={<PortalSplash />}>
           <PortalPage />
         </Suspense>
-      ) : isVerifyPage ? (
-        <VerifyRelevePage token={params.get('verifier')} />
       ) : (
-        <App />
+        <Suspense
+          fallback={
+            <div role="status" className="h-dvh w-full bg-[#0B1120] flex items-center justify-center text-[#34D399] text-[12px] font-semibold">
+              Chargement…
+            </div>
+          }
+        >
+          {isVerifyPage ? <VerifyRelevePage token={params.get('verifier')} /> : <App />}
+        </Suspense>
       )}
     </ErrorBoundary>
   </StrictMode>,
 )
 
 // Register PWA Service Worker with auto-update
-if ('serviceWorker' in navigator) {
+// Not on the client portal: it would download the whole admin app in the background for offline use
+if ('serviceWorker' in navigator && !isPortalPage) {
   window.addEventListener('load', () => {
     navigator.serviceWorker
       .register('./sw.js')
