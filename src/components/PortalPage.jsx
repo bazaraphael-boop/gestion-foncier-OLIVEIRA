@@ -93,13 +93,16 @@ function FitView({ concession, focusBand, animate = false }) {
   return null;
 }
 
-function MapLayers({ data, focusBand, pickedPoint, onPlace }) {
+function MapLayers({ data, focusBand, pickedPoint, onPlace, baseLayer = 'satellite' }) {
   return (
     <>
+      {/* Satellite with roads and place names (hybrid), or road map */}
       <TileLayer
-        attribution="Imagerie © Esri"
-        url="https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"
-        maxNativeZoom={18}
+        key={baseLayer}
+        attribution="© Google"
+        url={`https://{s}.google.com/vt/lyrs=${baseLayer === 'plan' ? 'm' : 'y'}&x={x}&y={y}&z={z}&hl=fr`}
+        subdomains={['mt0', 'mt1', 'mt2', 'mt3']}
+        maxNativeZoom={19}
         maxZoom={19}
       />
       {COASTAL_ZONES.map((band) => {
@@ -156,6 +159,7 @@ function MapLayers({ data, focusBand, pickedPoint, onPlace }) {
 
 /** Full-screen map: opened from the preview or from a price of the grid */
 function MapOverlay({ data, focus, onFocusAll, pickedPoint, onPick, onPlace, onClose, sheetOpen }) {
+  const [baseLayer, setBaseLayer] = useState('satellite');
   const band = focus ? PRICE_BANDS.find((b) => b.code === focus.band) : null;
   useEffect(() => {
     // Escape first closes the sheet opened above the map
@@ -180,8 +184,25 @@ function MapOverlay({ data, focus, onFocusAll, pickedPoint, onPick, onPlace, onC
         <MapContainer center={DEFAULT_CENTER} zoom={13} maxZoom={19} minZoom={8} className="w-full h-full z-0">
           <FitView concession={data.concession} focusBand={focus?.band} animate />
           <ClickToEstimate onPick={onPick} />
-          <MapLayers data={data} focusBand={focus?.band} pickedPoint={pickedPoint} onPlace={onPlace} />
+          <MapLayers data={data} focusBand={focus?.band} pickedPoint={pickedPoint} onPlace={onPlace} baseLayer={baseLayer} />
         </MapContainer>
+        <div className="absolute top-3 right-3 z-[1000] flex rounded-full bg-white shadow-lg p-1" role="group" aria-label="Fond de carte">
+          {[
+            ['satellite', 'Satellite'],
+            ['plan', 'Plan']
+          ].map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              onClick={() => setBaseLayer(id)}
+              aria-pressed={baseLayer === id}
+              className={`h-8 px-3.5 rounded-full text-[12.5px] font-bold ${baseLayer === id ? 'text-white' : 'text-slate-700'}`}
+              style={baseLayer === id ? { background: GREEN } : undefined}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
 
         {band && (
           <div className="absolute bottom-[max(1rem,env(safe-area-inset-bottom))] inset-x-3 z-[1000] flex justify-center">
