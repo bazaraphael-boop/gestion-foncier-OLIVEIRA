@@ -154,6 +154,9 @@ export default function App() {
   const [isCadastreBatchOpen, setIsCadastreBatchOpen] = useState(false);
   const [isZoneManagerOpen, setIsZoneManagerOpen] = useState(false);
   const [isPortalAdminOpen, setIsPortalAdminOpen] = useState(false);
+  const [portalAdminTab, setPortalAdminTab] = useState('link');
+  const [drawingForOccupied, setDrawingForOccupied] = useState(false); // trace started from "Portail client → Zones occupées"
+  const [occupiedDraftPoints, setOccupiedDraftPoints] = useState(null); // [[lat, lng]] of that trace
   const [zoneDraftPoints, setZoneDraftPoints] = useState(null); // [[lat, lng]] traced on the map for a new zone
   const [isGeoJsonImporterOpen, setIsGeoJsonImporterOpen] = useState(false);
   const [isSupabaseModalOpen, setIsSupabaseModalOpen] = useState(false);
@@ -992,6 +995,7 @@ La modification reste visible sur cet appareil mais n'est pas partagée.`);
           isArpenteur={isArpenteur}
           onStartDrawing={() => {
             setDrawingForZone(false);
+                setDrawingForOccupied(false);
             setDrawTrigger((prev) => prev + 1);
           }}
           onStartEditConcession={() => setEditConcessionTrigger((prev) => prev + 1)}
@@ -1077,10 +1081,22 @@ La modification reste visible sur cet appareil mais n'est pas partagée.`);
             concessionPolygon={concessionPolygon}
             subZones={zones}
             drawingForZone={drawingForZone}
+            drawingForOccupied={drawingForOccupied}
+            onCreateOccupiedFromPoints={
+              isAdmin
+                ? (points) => {
+                    setDrawingForOccupied(false);
+                    setOccupiedDraftPoints(points);
+                    setPortalAdminTab('occupied');
+                    setIsPortalAdminOpen(true);
+                  }
+                : undefined
+            }
             onCreateZoneFromPoints={
               isAdmin
                 ? (points) => {
                     setDrawingForZone(false);
+                setDrawingForOccupied(false);
                     setZoneDraftPoints(points);
                     setIsZoneManagerOpen(true);
                   }
@@ -1206,6 +1222,7 @@ La modification reste visible sur cet appareil mais n'est pas partagée.`);
               onClick: () => {
                 setIsSidebarCollapsed(true);
                 setDrawingForZone(false);
+                setDrawingForOccupied(false);
                 setDrawTrigger((prev) => prev + 1);
               }
             },
@@ -1275,6 +1292,7 @@ La modification reste visible sur cet appareil mais n'est pas partagée.`);
               onStartDrawing={() => {
                 setIsFormOpen(false);
                 setDrawingForZone(false);
+                setDrawingForOccupied(false);
                 setDrawTrigger((prev) => prev + 1);
               }}
               onOpenCadastreBatch={() => {
@@ -1287,7 +1305,23 @@ La modification reste visible sur cet appareil mais n'est pas partagée.`);
           {isPortalAdminOpen && isAdmin && (
             <PortalAdminModal
               isOpen={isPortalAdminOpen}
-              onClose={() => setIsPortalAdminOpen(false)}
+              onClose={() => {
+                setIsPortalAdminOpen(false);
+                setOccupiedDraftPoints(null);
+                setPortalAdminTab('link');
+              }}
+              initialTab={portalAdminTab}
+              occupiedDraftPoints={occupiedDraftPoints}
+              onStartOccupiedDrawing={() => {
+                setIsPortalAdminOpen(false);
+                setOccupiedDraftPoints(null);
+                setDrawingForZone(false);
+                setDrawingForOccupied(true);
+                setDrawTrigger((prev) => prev + 1);
+              }}
+              registryOccupied={[...(globalParcels || []), ...(isetechParcels || [])]
+                .filter((p) => p?.properties?.status === 'occupe' && p.geometry?.type === 'Polygon')
+                .map((p) => ({ id: p.id, geometry: p.geometry }))}
               defaultPosition={(() => {
                 try {
                   const [lng, lat] = turf.centroid(concessionPolygon).geometry.coordinates;
@@ -1339,6 +1373,7 @@ La modification reste visible sur cet appareil mais n'est pas partagée.`);
                 setIsZoneManagerOpen(false);
                 setZoneDraftPoints(null);
                 setDrawingForZone(true);
+                setDrawingForOccupied(false);
                 setDrawTrigger((prev) => prev + 1);
               }}
             />

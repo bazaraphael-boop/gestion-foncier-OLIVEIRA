@@ -1,5 +1,5 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { X, Link2, Copy, Check, ExternalLink, Tag, Images, Plus, Trash2, Loader2, MapPin, Upload, Pencil, Eye, EyeOff, Play } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { X, Link2, Copy, Check, ExternalLink, Tag, Images, Plus, Trash2, Loader2, MapPin, Upload, Pencil, Eye, EyeOff, Play, Ban, PenTool } from 'lucide-react';
 import {
   fetchPortalAdmin,
   savePortalSettings,
@@ -15,7 +15,8 @@ import {
 } from '../services/portalService';
 import { readPhotoMetadata, getDevicePosition } from '../services/photoService';
 import { PRICE_BANDS } from '../utils/portalPricing';
-import { parseDecimal } from '../utils/geoUtils';
+import { parseDecimal, calculateArea, hasCrossingSides } from '../utils/geoUtils';
+import { parseUtmList, utmToLatLng } from '../utils/utm';
 
 // Admin only: link of the public client portal, prices per zone, and places shown in photos and videos
 
@@ -548,14 +549,167 @@ function PlacesTab({ places, defaultPosition, onChanged }) {
   );
 }
 
+/* ─────────────── Occupied areas (shown in red on the portal) ─────────────── */
+
+const newOccupiedId = () => `occ_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+const closeRing = (ring) => {
+  const [f, l] = [ring[0], ring[ring.length - 1]];
+  return f[0] === l[0] && f[1] === l[1] ? ring : [...ring, f];
+};
+
+function OccupiedTab({ occupied, draftPoints, onStartDrawing, registryOccupied, onChanged }) {
+  const [name, setName] = useState('Zone occupée');
+  const [utmText, setUtmText] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState(null);
+  const [confirmDelete, setConfirmDelete] = useState(null);
+
+  // Ring as [lng, lat]: the trace made on the map, else the pasted Cadastre X,Y list
+  const draft = useMemo(() => {
+    if (draftPoints?.length) return { ring: draftPoints.map(([lat, lng]) => [lng, lat]), source: 'trace', errors: [] };
+    const { points, errors } = parseUtmList(utmText);
+    return {
+      ring: points.map((p) => {
+        const { lat, lng } = utmToLatLng(p.easting, p.northing);
+        return [lng, lat];
+      }),
+      source: 'utm',
+      errors
+    };
+  }, [draftPoints, utmText]);
+
+  const check = useMemo(() => {
+    if (draft.ring.length < 3) return { ok: false };
+    if (hasCrossingSides(draft.ring)) return { ok: false, text: 'Des côtés se croisent : les points ne sont pas dans l’ordre.' };
+    const geometry = { type: 'Polygon', coordinates: [closeRing(draft.ring)] };
+    return { ok: true, geometry, area: calculateArea(geometry) };
+  }, [draft]);
+
+  const save = async (items) => {
+    setBusy(true);
+    setMessage(null);
+    try {
+      await savePortalSettings({ occupied: items });
+      onChanged();
+      return true;
+    } catch (err) {
+      setMessage({ tone: 'error', text: err.message });
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const addDraft = async () => {
+    if (!check.ok) return;
+    const ok = await save([...occupied, { id: newOccupiedId(), name: name.trim().slice(0, 60) || 'Zone occupée', geometry: check.geometry }]);
+    if (ok) {
+      setUtmText('');
+      setMessage({ tone: 'ok', text: 'Zone occupée ajoutée : elle apparaît en rouge sur le portail.' });
+    }
+  };
+
+  const notImported = registryOccupied.filter((p) => !occupied.some((o) => o.sourceId === p.id));
+  const importRegistry = async () => {
+    const added = notImported.map((p) => ({ id: newOccupiedId(), sourceId: p.id, name: 'Parcelle occupée', geometry: p.geometry }));
+    const ok = await save([...occupied, ...added]);
+    if (ok) setMessage({ tone: 'ok', text: `${added.length} parcelle(s) occupée(s) ajoutée(s) au portail.` });
+  };
+
+  const remove = async (id) => {
+    const ok = await save(occupied.filter((o) => o.id !== id));
+    if (ok) setConfirmDelete(null);
+  };
+
+  return (
+    <div className="space-y-5">
+      <p className="text-[13px] text-slate-600">
+        Les zones occupées s’affichent en rouge sur la carte du portail. Un client qui touche une zone occupée voit « Déjà occupé » au lieu
+        des prix. Seul le contour est publié : ni nom de propriétaire, ni numéro de lot.
+      </p>
+
+      <section className="space-y-2 rounded-lg border border-slate-200 p-3">
+        <h3 className="text-[13px] font-semibold text-slate-800">Nouvelle zone occupée</h3>
+        <label className="block">
+          <span className={labelClass}>Nom (affiché au client)</span>
+          <input value={name} onChange={(e) => setName(e.target.value)} maxLength={60} placeholder="Zone occupée, Lotissement vendu…" className={inputClass} />
+        </label>
+        {draft.source === 'trace' ? (
+          <p className="text-[12.5px] text-slate-700">Tracé sur la carte : {draft.ring.length} points.</p>
+        ) : (
+          <>
+            <button type="button" onClick={onStartDrawing} className="h-9 px-3.5 rounded-lg bg-brand-700 hover:bg-brand-800 text-white text-[13px] font-semibold flex items-center gap-1.5">
+              <PenTool className="w-4 h-4" /> Tracer sur la carte
+            </button>
+            <label className="block">
+              <span className={labelClass}>ou coller les coordonnées X,Y du Cadastre</span>
+              <textarea value={utmText} onChange={(e) => setUtmText(e.target.value)} rows={2} placeholder="0203417,9346432: 0203434,9346394: 0203453,9346417" className={`${inputClass} h-auto py-2 font-mono`} />
+            </label>
+            {draft.errors.map((e, i) => (
+              <p key={i} className="text-[11.5px] text-rose-700">• {e}</p>
+            ))}
+          </>
+        )}
+        {check.text && <p className="text-[12px] text-rose-700">{check.text}</p>}
+        {check.ok && <p className="text-[12px] text-emerald-800">Surface : {check.area.formattedHa} ({check.area.formattedSqM})</p>}
+        <button type="button" onClick={addDraft} disabled={!check.ok || busy} className="h-9 px-4 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[13px] font-semibold flex items-center gap-1.5 disabled:opacity-40">
+          {busy && <Loader2 className="w-4 h-4 animate-spin" />} Ajouter la zone occupée
+        </button>
+      </section>
+
+      <section className="space-y-2">
+        <h3 className="text-[13px] font-semibold text-slate-800">Depuis le registre</h3>
+        {registryOccupied.length === 0 ? (
+          <p className="text-[12.5px] text-slate-500">Aucune parcelle n’est marquée « Occupé » dans le registre.</p>
+        ) : notImported.length === 0 ? (
+          <p className="text-[12.5px] text-slate-500">Les {registryOccupied.length} parcelles occupées du registre sont déjà sur le portail.</p>
+        ) : (
+          <button type="button" onClick={importRegistry} disabled={busy} className="h-9 px-3.5 rounded-lg border border-slate-300 hover:bg-slate-50 text-[13px] font-semibold text-slate-800 disabled:opacity-50">
+            Ajouter les {notImported.length} parcelle(s) marquée(s) « Occupé »
+          </button>
+        )}
+      </section>
+
+      {message && (
+        <p className={`text-[12.5px] rounded-lg px-3 py-2 ${message.tone === 'ok' ? 'bg-emerald-50 text-emerald-800' : 'bg-rose-50 text-rose-800'}`}>{message.text}</p>
+      )}
+
+      <section className="space-y-2">
+        <h3 className="text-[13px] font-semibold text-slate-800">Zones occupées publiées ({occupied.length})</h3>
+        {occupied.length === 0 && <p className="text-[12.5px] text-slate-500">Aucune pour l’instant.</p>}
+        {occupied.map((o) => (
+          <div key={o.id} className="flex items-center gap-3 rounded-lg border border-slate-200 px-3 py-2">
+            <span className="w-3 h-3 rounded-sm bg-rose-600 flex-shrink-0" />
+            <div className="flex-1 min-w-0">
+              <div className="text-[13px] font-medium text-slate-900 truncate">{o.name}</div>
+              <div className="text-[11.5px] text-slate-500">{calculateArea(o.geometry).formattedHa}{o.sourceId ? ' · depuis le registre' : ''}</div>
+            </div>
+            {confirmDelete === o.id ? (
+              <div className="flex items-center gap-1.5">
+                <button type="button" onClick={() => remove(o.id)} disabled={busy} className="h-8 px-2.5 rounded-md bg-rose-600 text-white text-[12px] font-semibold">Retirer</button>
+                <button type="button" onClick={() => setConfirmDelete(null)} className="h-8 px-2.5 rounded-md border border-slate-300 text-[12px]">Non</button>
+              </div>
+            ) : (
+              <button type="button" onClick={() => setConfirmDelete(o.id)} aria-label={`Retirer ${o.name}`} className="w-9 h-9 rounded-md hover:bg-rose-50 flex items-center justify-center text-slate-500 hover:text-rose-600">
+                <Trash2 className="w-4 h-4" />
+              </button>
+            )}
+          </div>
+        ))}
+      </section>
+    </div>
+  );
+}
+
 const TABS = [
   { id: 'link', label: 'Lien', Icon: Link2 },
   { id: 'prices', label: 'Tarifs et affiche', Icon: Tag },
-  { id: 'places', label: 'Lieux', Icon: Images }
+  { id: 'places', label: 'Lieux', Icon: Images },
+  { id: 'occupied', label: 'Zones occupées', Icon: Ban }
 ];
 
-export default function PortalAdminModal({ isOpen, onClose, defaultPosition }) {
-  const [tab, setTab] = useState('link');
+export default function PortalAdminModal({ isOpen, onClose, defaultPosition, initialTab = 'link', occupiedDraftPoints, onStartOccupiedDrawing, registryOccupied = [] }) {
+  const [tab, setTab] = useState(initialTab);
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
 
@@ -582,7 +736,7 @@ export default function PortalAdminModal({ isOpen, onClose, defaultPosition }) {
             <X className="w-5 h-5 text-slate-500" />
           </button>
         </div>
-        <div className="flex gap-1 px-3 pt-2 flex-shrink-0" role="tablist">
+        <div className="flex gap-1 px-3 pt-2 flex-shrink-0 overflow-x-auto" role="tablist">
           {TABS.map(({ id, label, Icon }) => (
             <button
               key={id}
@@ -590,7 +744,7 @@ export default function PortalAdminModal({ isOpen, onClose, defaultPosition }) {
               role="tab"
               aria-selected={tab === id}
               onClick={() => setTab(id)}
-              className={`h-9 px-3.5 rounded-lg text-[13px] font-semibold flex items-center gap-1.5 ${tab === id ? 'bg-brand-50 text-brand-800' : 'text-slate-500 hover:bg-slate-50'}`}
+              className={`h-9 px-3.5 rounded-lg text-[13px] font-semibold flex items-center gap-1.5 whitespace-nowrap flex-shrink-0 ${tab === id ? 'bg-brand-50 text-brand-800' : 'text-slate-500 hover:bg-slate-50'}`}
             >
               <Icon className="w-4 h-4" /> {label}
             </button>
@@ -611,6 +765,16 @@ export default function PortalAdminModal({ isOpen, onClose, defaultPosition }) {
           )}
           {tab === 'prices' && data && <PricesTab key={JSON.stringify(data.settings)} settings={data.settings} onSaved={load} />}
           {tab === 'places' && data && <PlacesTab places={data.places} defaultPosition={defaultPosition} onChanged={load} />}
+          {tab === 'occupied' && data && (
+            <OccupiedTab
+              key={occupiedDraftPoints ? 'trace' : 'form'}
+              occupied={data.settings.occupied}
+              draftPoints={occupiedDraftPoints}
+              onStartDrawing={onStartOccupiedDrawing}
+              registryOccupied={registryOccupied}
+              onChanged={load}
+            />
+          )}
         </div>
       </div>
     </div>

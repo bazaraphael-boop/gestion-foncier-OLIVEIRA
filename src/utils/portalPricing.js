@@ -26,7 +26,9 @@ export const DEFAULT_PORTAL_SETTINGS = {
   phones: ['+243 81 81 23 576', '+243 99 83 74 495'],
   whatsapp: '+243 81 81 23 576',
   address: '200 Av. Kabinda, Kinshasa',
-  intro: ''
+  intro: '',
+  // Areas already sold or occupied, drawn by the admin: [{ id, name, geometry: Polygon }]
+  occupied: []
 };
 
 const isPrice = (v) => typeof v === 'number' && Number.isFinite(v) && v > 0;
@@ -35,7 +37,7 @@ export function mergeSettings(data) {
   const d = data && typeof data === 'object' ? data : {};
   const s = { ...DEFAULT_PORTAL_SETTINGS };
   Object.keys(DEFAULT_PORTAL_SETTINGS).forEach((k) => {
-    if (d[k] !== undefined && d[k] !== null && !(k === 'formats' && !Array.isArray(d[k])) && !(k === 'phones' && !Array.isArray(d[k]))) s[k] = d[k];
+    if (d[k] !== undefined && d[k] !== null && !(k === 'formats' && !Array.isArray(d[k])) && !(k === 'phones' && !Array.isArray(d[k])) && !(k === 'occupied' && !Array.isArray(d[k]))) s[k] = d[k];
   });
   // Contact entered with the first version of the portal
   if (d.whatsapp === undefined && d.contactWhatsapp) s.whatsapp = d.contactWhatsapp;
@@ -49,6 +51,7 @@ export function mergeSettings(data) {
       prices: Object.fromEntries(PRICE_BANDS.map((b) => [b.code, isPrice(Number(f.prices?.[b.code])) ? Number(f.prices[b.code]) : null]))
     }));
   s.phones = s.phones.map((p) => String(p).trim()).filter(Boolean);
+  s.occupied = s.occupied.filter((o) => o && o.geometry?.type === 'Polygon' && o.geometry.coordinates?.[0]?.length >= 4);
   return s;
 }
 
@@ -73,6 +76,20 @@ export function zoneAt([lng, lat], zones) {
  * What the portal shows for a [lng, lat] point.
  * @returns {{ zone, band, distanceMeters, inConcession, inEasement, offers: Array<{ format, price }> }}
  */
+/** Occupied area containing the [lng, lat] point, or null */
+export function occupiedAt([lng, lat], occupied) {
+  const pt = turf.point([lng, lat]);
+  return (
+    (occupied || []).find((o) => {
+      try {
+        return turf.booleanPointInPolygon(pt, o.geometry);
+      } catch {
+        return false;
+      }
+    }) || null
+  );
+}
+
 export function estimateAt([lng, lat], { zones, settings, concession }) {
   const s = mergeSettings(settings);
   let inConcession = true;
@@ -89,6 +106,7 @@ export function estimateAt([lng, lat], { zones, settings, concession }) {
   const band = PRICE_BANDS.find((b) => b.code === code);
   return {
     zone: zoneAt([lng, lat], zones),
+    occupied: occupiedAt([lng, lat], s.occupied),
     band,
     distanceMeters,
     inConcession,
