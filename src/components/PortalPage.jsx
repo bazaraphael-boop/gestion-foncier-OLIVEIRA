@@ -3,10 +3,10 @@ import { MapContainer, TileLayer, Polygon, Tooltip, Marker, CircleMarker, useMap
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import * as turf from '@turf/turf';
-import { Loader2, WifiOff, X, Phone, MessageCircle, ChevronLeft, ChevronRight, ChevronsRight, MapPin, Hand, Info, Play } from 'lucide-react';
+import { Loader2, WifiOff, X, Phone, MessageCircle, ChevronLeft, ChevronRight, ChevronsRight, MapPin, Hand, Info, Play, Maximize2 } from 'lucide-react';
 import { COASTAL_ZONES } from '../utils/coastalZones';
 import { fetchPortalData, mediaUrl } from '../services/portalService';
-import { estimateAt, formatUsd, pricedBands } from '../utils/portalPricing';
+import { estimateAt, formatUsd, pricedBands, PRICE_BANDS } from '../utils/portalPricing';
 import { parseKMLToGeoJSON, extractMainConcessionPolygon } from '../utils/kmlParser';
 import PortalSplash from './PortalSplash';
 
@@ -37,16 +37,142 @@ const placeIcon = (count) =>
     </div>`
   });
 
-function FitConcession({ concession }) {
+// Coastal strips drawn for each price band (Zone A of the price sheet = 0 to 200 m: two strips)
+const BAND_STRIPS = { A: ['zone_up', 'zone_a'], B: ['zone_b'], C: ['zone_c'], D: [] };
+
+function bandBounds(code) {
+  const pts = COASTAL_ZONES.filter((z) => BAND_STRIPS[code]?.includes(z.id)).flatMap((z) => z.coordinates);
+  return pts.length ? L.latLngBounds(pts) : null;
+}
+
+/** Frames the concession, or the focused price band */
+function FitView({ concession, focusBand, animate = false }) {
   const map = useMap();
-  const done = useRef(false);
   useEffect(() => {
-    if (done.current || !concession) return;
-    done.current = true;
+    map.invalidateSize();
+    const bounds = focusBand ? bandBounds(focusBand) : null;
+    if (bounds) {
+      if (animate) map.flyToBounds(bounds, { padding: [24, 24], duration: 0.9 });
+      else map.fitBounds(bounds, { padding: [24, 24] });
+      return;
+    }
+    if (!concession) return;
     const [minX, minY, maxX, maxY] = turf.bbox(concession);
     map.fitBounds([[minY, minX], [maxY, maxX]], { padding: [12, 12] });
-  }, [concession, map]);
+  }, [concession, focusBand, animate, map]);
   return null;
+}
+
+function MapLayers({ data, focusBand, pickedPoint, onPlace }) {
+  return (
+    <>
+      <TileLayer
+        attribution="Imagerie © Esri"
+        url="https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"
+        maxNativeZoom={18}
+        maxZoom={19}
+      />
+      {COASTAL_ZONES.map((band) => {
+        const focused = focusBand && BAND_STRIPS[focusBand]?.includes(band.id);
+        const dimmed = focusBand && !focused;
+        return (
+          <Polygon
+            key={band.id}
+            positions={band.coordinates}
+            interactive={false}
+            pathOptions={{
+              color: focused ? '#e9f542' : band.strokeColor,
+              weight: focused ? 3 : 1,
+              fillColor: focused ? '#e9f542' : band.color,
+              fillOpacity: focused ? 0.45 : dimmed ? 0.04 : band.fillOpacity * 0.5
+            }}
+          />
+        );
+      })}
+      {data.concession && (
+        <Polygon
+          positions={toLatLng(data.concession.geometry.coordinates[0])}
+          interactive={false}
+          pathOptions={{ color: '#f97316', weight: 3, dashArray: '10, 7', fill: focusBand === 'D', fillColor: '#e9f542', fillOpacity: 0.15 }}
+        />
+      )}
+      {data.zones.map((z) => (
+        <Polygon
+          key={z.id}
+          positions={toLatLng(z.geometry.coordinates[0])}
+          interactive={false}
+          pathOptions={{ color: z.properties.color, weight: 2, fillColor: z.properties.color, fillOpacity: 0.1 }}
+        >
+          <Tooltip permanent direction="center" className="zone-name-label" opacity={0.95}>
+            {z.properties.name}
+          </Tooltip>
+        </Polygon>
+      ))}
+      {pickedPoint && <CircleMarker center={pickedPoint} radius={8} pathOptions={{ color: '#fff', weight: 3, fillColor: '#f5a50b', fillOpacity: 1 }} />}
+      {onPlace &&
+        data.places.map((p) => (
+          <Marker key={p.id} position={[p.lat, p.lng]} icon={placeIcon((p.media || []).length)} title={p.title} eventHandlers={{ click: () => onPlace(p) }} />
+        ))}
+    </>
+  );
+}
+
+/** Full-screen map: opened from the preview or from a price of the grid */
+function MapOverlay({ data, focus, onFocusAll, pickedPoint, onPick, onPlace, onClose, sheetOpen }) {
+  const band = focus ? PRICE_BANDS.find((b) => b.code === focus.band) : null;
+  useEffect(() => {
+    // Escape first closes the sheet opened above the map
+    const onKey = (e) => e.key === 'Escape' && !sheetOpen && onClose();
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose, sheetOpen]);
+  return (
+    <div className="fixed inset-0 z-[1500] flex flex-col bg-slate-900" role="dialog" aria-modal="true" aria-label="Carte de la concession">
+      <div className="flex-shrink-0 text-white pt-[env(safe-area-inset-top)]" style={{ background: GREEN }}>
+        <div className="h-14 px-4 flex items-center gap-3">
+          <div className="flex-1 min-w-0">
+            <div className="font-extrabold uppercase text-[15px] tracking-tight truncate">Trouvez votre terrain</div>
+            <div className="text-[11.5px] text-white/80 truncate">Touchez un endroit pour voir sa distance et son prix</div>
+          </div>
+          <button type="button" onClick={onClose} aria-label="Fermer la carte" className="w-10 h-10 -mr-1 rounded-full bg-white/15 hover:bg-white/25 flex items-center justify-center">
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+      </div>
+      <div className="flex-1 relative min-h-0">
+        <MapContainer center={DEFAULT_CENTER} zoom={13} maxZoom={19} minZoom={8} className="w-full h-full z-0">
+          <FitView concession={data.concession} focusBand={focus?.band} animate />
+          <ClickToEstimate onPick={onPick} />
+          <MapLayers data={data} focusBand={focus?.band} pickedPoint={pickedPoint} onPlace={onPlace} />
+        </MapContainer>
+
+        {band && (
+          <div className="absolute bottom-[max(1rem,env(safe-area-inset-bottom))] inset-x-3 z-[1000] flex justify-center">
+            <div className="w-full max-w-md bg-white rounded-2xl shadow-2xl p-3.5 flex items-center gap-3">
+              <span className="w-3 h-10 rounded-full bg-[#e9f542] border-2 border-[#c9d21f] flex-shrink-0" />
+              <div className="flex-1 min-w-0">
+                <div className="font-extrabold uppercase text-[14px] text-slate-950">
+                  {band.label} · {band.range}
+                </div>
+                <div className="text-[12.5px] text-slate-600">
+                  {focus.format ? (
+                    <>
+                      Lot {focus.format.label} : <strong className="text-slate-950">{focus.price ? formatUsd(focus.price) : 'Sur demande'}</strong>
+                    </>
+                  ) : (
+                    'Zone en jaune sur la carte'
+                  )}
+                </div>
+              </div>
+              <button type="button" onClick={onFocusAll} className="h-9 px-3 rounded-lg border border-slate-300 text-[12px] font-semibold text-slate-800 flex-shrink-0">
+                Toute la concession
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
 }
 
 function ClickToEstimate({ onPick }) {
@@ -106,7 +232,7 @@ function ContactButtons({ settings, text }) {
 
 /* ─────────────── Price sheet, as on the printed one ─────────────── */
 
-function PriceGrid({ settings }) {
+function PriceGrid({ settings, onSelect }) {
   const bands = pricedBands(settings);
   const formats = settings.formats.filter((f) => bands.some((b) => f.prices[b.code]));
   return (
@@ -139,7 +265,13 @@ function PriceGrid({ settings }) {
             </div>
             <ul className="flex-1 py-2.5 px-2 sm:px-4 space-y-2">
               {bands.map((b) => (
-                <li key={b.code} className="flex items-center gap-2 sm:gap-3">
+                <li key={b.code}>
+                  <button
+                    type="button"
+                    onClick={() => onSelect({ band: b.code, format: f, price: f.prices[b.code] })}
+                    aria-label={`Lot ${f.label}, ${b.label} (${b.range} de l’océan) : ${f.prices[b.code] ? formatUsd(f.prices[b.code]) : 'sur demande'}. Voir la zone sur la carte`}
+                    className="w-full flex items-center gap-2 sm:gap-3 rounded-lg -mx-1 px-1 py-0.5 hover:bg-emerald-50 active:bg-emerald-100 transition-colors cursor-pointer"
+                  >
                   <div className="flex-1 min-w-0 text-center leading-tight">
                     <div className="font-extrabold text-[13.5px] sm:text-[17px] text-slate-950 uppercase whitespace-nowrap">{b.range}</div>
                     <div className="text-[11px] sm:text-[12.5px] text-slate-700 uppercase">({b.label})</div>
@@ -148,6 +280,7 @@ function PriceGrid({ settings }) {
                   <div className="w-[92px] sm:w-[130px] text-right font-extrabold text-[15px] sm:text-[20px] text-slate-950 tabular-nums whitespace-nowrap">
                     {f.prices[b.code] ? formatUsd(f.prices[b.code]) : <span className="text-[12px] font-semibold text-slate-500">Sur demande</span>}
                   </div>
+                  </button>
                 </li>
               ))}
             </ul>
@@ -156,6 +289,11 @@ function PriceGrid({ settings }) {
       </div>
 
       {settings.paymentNote && <p className="text-center text-[13.5px] sm:text-[15px] text-slate-800 mt-4">{settings.paymentNote}</p>}
+      {formats.length > 0 && (
+        <p className="text-center text-[12px] mt-1.5 font-semibold flex items-center justify-center gap-1.5" style={{ color: GREEN }}>
+          <MapPin className="w-3.5 h-3.5" /> Touchez un prix pour voir la zone sur la carte
+        </p>
+      )}
     </div>
     </div>
   );
@@ -271,6 +409,21 @@ export default function PortalPage() {
   const [estimate, setEstimate] = useState(null);
   const [pickedPoint, setPickedPoint] = useState(null);
   const [place, setPlace] = useState(null);
+  const [mapOpen, setMapOpen] = useState(false);
+  const [focus, setFocus] = useState(null); // { band, format, price } chosen in the grid
+
+  // The phone's back button closes the full-screen map instead of leaving the portal
+  const openMap = useCallback((nextFocus = null) => {
+    setFocus(nextFocus);
+    setMapOpen(true);
+    window.history.pushState({ portalMap: true }, '');
+  }, []);
+  const closeMap = useCallback(() => window.history.back(), []);
+  useEffect(() => {
+    const onPop = () => setMapOpen(false);
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, []);
   // Welcome picture: kept at least SPLASH_MIN_MS so it can be seen, then fades out
   const [splash, setSplash] = useState('shown'); // 'shown' | 'leaving' | 'gone'
   const [minDelayDone, setMinDelayDone] = useState(false);
@@ -359,7 +512,7 @@ export default function PortalPage() {
 
         {data && (
           <>
-            <PriceGrid settings={settings} />
+            <PriceGrid settings={settings} onSelect={(f) => openMap(f)} />
 
             {settings.intro && <p className="text-center text-[15px] text-slate-700 max-w-xl mx-auto">{settings.intro}</p>}
 
@@ -380,51 +533,37 @@ export default function PortalPage() {
               <p className="text-[13.5px] text-slate-600 mb-3 flex gap-1.5">
                 <Hand className="w-4 h-4 flex-shrink-0 mt-0.5" style={{ color: GREEN }} />
                 <span>
-                  Touchez un endroit de la concession pour voir sa distance de l’océan et son prix. Les ronds <MapPin className="inline w-3.5 h-3.5 -mt-0.5" /> montrent les lieux en images.
+                  Ouvrez la carte puis touchez un endroit de la concession pour voir sa distance de l’océan et son prix. Les ronds{' '}
+                  <MapPin className="inline w-3.5 h-3.5 -mt-0.5" /> montrent les lieux en images.
                 </span>
               </p>
-              <div className="h-[62vh] min-h-[360px] rounded-2xl overflow-hidden shadow-[0_8px_24px_-12px_rgba(0,0,0,0.4)] bg-slate-800">
-                <MapContainer center={DEFAULT_CENTER} zoom={13} maxZoom={19} minZoom={8} scrollWheelZoom={false} className="w-full h-full z-0">
-                  <TileLayer
-                    attribution="Imagerie © Esri"
-                    url="https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"
-                    maxNativeZoom={18}
-                    maxZoom={19}
-                  />
-                  <FitConcession concession={data.concession} />
-                  <ClickToEstimate onPick={handlePick} />
-                  {COASTAL_ZONES.map((band) => (
-                    <Polygon
-                      key={band.id}
-                      positions={band.coordinates}
-                      interactive={false}
-                      pathOptions={{ color: band.strokeColor, weight: 1, fillColor: band.color, fillOpacity: band.fillOpacity * 0.5 }}
-                    />
-                  ))}
-                  {data.concession && (
-                    <Polygon
-                      positions={toLatLng(data.concession.geometry.coordinates[0])}
-                      interactive={false}
-                      pathOptions={{ color: '#f97316', weight: 3, dashArray: '10, 7', fill: false }}
-                    />
-                  )}
-                  {data.zones.map((z) => (
-                    <Polygon
-                      key={z.id}
-                      positions={toLatLng(z.geometry.coordinates[0])}
-                      interactive={false}
-                      pathOptions={{ color: z.properties.color, weight: 2, fillColor: z.properties.color, fillOpacity: 0.1 }}
-                    >
-                      <Tooltip permanent direction="center" className="zone-name-label" opacity={0.95}>
-                        {z.properties.name}
-                      </Tooltip>
-                    </Polygon>
-                  ))}
-                  {pickedPoint && <CircleMarker center={pickedPoint} radius={8} pathOptions={{ color: '#fff', weight: 3, fillColor: '#f5a50b', fillOpacity: 1 }} />}
-                  {data.places.map((p) => (
-                    <Marker key={p.id} position={[p.lat, p.lng]} icon={placeIcon((p.media || []).length)} title={p.title} eventHandlers={{ click: () => setPlace(p) }} />
-                  ))}
+              <div className="relative h-[46vh] min-h-[280px] rounded-2xl overflow-hidden shadow-[0_8px_24px_-12px_rgba(0,0,0,0.4)] bg-slate-800">
+                <MapContainer
+                  center={DEFAULT_CENTER}
+                  zoom={13}
+                  className="w-full h-full z-0"
+                  dragging={false}
+                  touchZoom={false}
+                  doubleClickZoom={false}
+                  scrollWheelZoom={false}
+                  boxZoom={false}
+                  keyboard={false}
+                  zoomControl={false}
+                  attributionControl={false}
+                >
+                  <FitView concession={data.concession} />
+                  <MapLayers data={data} pickedPoint={null} onPlace={null} />
                 </MapContainer>
+                <button
+                  type="button"
+                  onClick={() => openMap(null)}
+                  aria-label="Ouvrir la carte en plein écran"
+                  className="absolute inset-0 z-[500] flex items-end justify-center pb-4 bg-gradient-to-t from-black/40 via-transparent to-transparent cursor-pointer"
+                >
+                  <span className="h-11 px-5 rounded-full text-white text-[14px] font-bold flex items-center gap-2 shadow-lg" style={{ background: GREEN }}>
+                    <Maximize2 className="w-4 h-4" /> Ouvrir la carte
+                  </span>
+                </button>
               </div>
             </section>
           </>
@@ -466,6 +605,18 @@ export default function PortalPage() {
       )}
 
       {splash !== 'gone' && <PortalSplash leaving={splash === 'leaving'} />}
+      {mapOpen && data && (
+        <MapOverlay
+          data={data}
+          focus={focus}
+          onFocusAll={() => setFocus(null)}
+          pickedPoint={pickedPoint}
+          onPick={handlePick}
+          onPlace={setPlace}
+          onClose={closeMap}
+          sheetOpen={!!estimate || !!place}
+        />
+      )}
       {estimate && <EstimateSheet estimate={estimate} settings={settings} onClose={() => setEstimate(null)} />}
       {place && <PlaceSheet place={place} settings={settings} onClose={() => setPlace(null)} />}
     </div>
