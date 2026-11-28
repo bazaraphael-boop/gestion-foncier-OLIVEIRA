@@ -8,6 +8,9 @@ import { COASTAL_ZONES } from '../utils/coastalZones';
 import { fetchPortalData, mediaUrl } from '../services/portalService';
 import { estimateAt, formatUsd, pricedBands } from '../utils/portalPricing';
 import { parseKMLToGeoJSON, extractMainConcessionPolygon } from '../utils/kmlParser';
+import PortalSplash from './PortalSplash';
+
+const SPLASH_MIN_MS = 1800;
 
 // Public client portal (…/?portail), without an account. Same look as the Concession's price sheet:
 // green banner, price grid per lot format and distance from the ocean, contacts at the bottom.
@@ -268,6 +271,24 @@ export default function PortalPage() {
   const [estimate, setEstimate] = useState(null);
   const [pickedPoint, setPickedPoint] = useState(null);
   const [place, setPlace] = useState(null);
+  // Welcome picture: kept at least SPLASH_MIN_MS so it can be seen, then fades out
+  const [splash, setSplash] = useState('shown'); // 'shown' | 'leaving' | 'gone'
+  const [minDelayDone, setMinDelayDone] = useState(false);
+
+  useEffect(() => {
+    const t = setTimeout(() => setMinDelayDone(true), SPLASH_MIN_MS);
+    return () => clearTimeout(t);
+  }, []);
+
+  useEffect(() => {
+    if (splash === 'shown' && minDelayDone && (data || failed)) setSplash('leaving');
+  }, [splash, minDelayDone, data, failed]);
+
+  useEffect(() => {
+    if (splash !== 'leaving') return undefined;
+    const t = setTimeout(() => setSplash('gone'), 500);
+    return () => clearTimeout(t);
+  }, [splash]);
 
   const load = useCallback(() => {
     setFailed(null);
@@ -444,6 +465,7 @@ export default function PortalPage() {
         </footer>
       )}
 
+      {splash !== 'gone' && <PortalSplash leaving={splash === 'leaving'} />}
       {estimate && <EstimateSheet estimate={estimate} settings={settings} onClose={() => setEstimate(null)} />}
       {place && <PlaceSheet place={place} settings={settings} onClose={() => setPlace(null)} />}
     </div>

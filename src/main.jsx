@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client'
 import './index.css'
 import App from './App.jsx'
 import ErrorBoundary from './components/ErrorBoundary.jsx'
+import PortalSplash from './components/PortalSplash.jsx'
 import VerifyRelevePage from './components/VerifyRelevePage.jsx'
 
 // Clickjacking protection: the app refuses to run inside another site's frame
@@ -38,7 +39,7 @@ createRoot(document.getElementById('root')).render(
   <StrictMode>
     <ErrorBoundary>
       {isPortalPage ? (
-        <Suspense fallback={null}>
+        <Suspense fallback={<PortalSplash />}>
           <PortalPage />
         </Suspense>
       ) : isVerifyPage ? (
