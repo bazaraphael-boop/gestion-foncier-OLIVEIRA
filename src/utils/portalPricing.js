@@ -1,45 +1,62 @@
 import * as turf from '@turf/turf';
 import { getOceanZoneInfo } from './coastalZones';
 
-// Price estimate of the client portal, in USD per m²:
-//   base price of the concession zone containing the point (or the default price outside every zone)
-//   × coefficient of the coastal band (A 101-200 m, B 201-400 m, C 401-600 m, D beyond).
-// The 0-100 m band is public land: never for sale.
+// Prices of the client portal: a fixed price (USD) per lot format and per distance from the ocean,
+// as on the Concession's price sheet. Zone A covers 0 to 200 m; the first 100 m remain a public
+// easement of the State, which the portal points out.
 
-export const COASTAL_BANDS = [
-  { code: 'A', label: 'Zone A', range: '101 à 200 m de l’océan' },
-  { code: 'B', label: 'Zone B', range: '201 à 400 m de l’océan' },
-  { code: 'C', label: 'Zone C', range: '401 à 600 m de l’océan' },
-  { code: 'D', label: 'Zone D', range: 'au-delà de 600 m de l’océan' }
+export const PRICE_BANDS = [
+  { code: 'A', label: 'Zone A', range: '0 à 200 m' },
+  { code: 'B', label: 'Zone B', range: '201 à 400 m' },
+  { code: 'C', label: 'Zone C', range: '401 à 600 m' },
+  { code: 'D', label: 'Zone D', range: 'Plus de 600 m' }
 ];
 
 export const DEFAULT_PORTAL_SETTINGS = {
-  defaultPriceM2: null,
-  bandCoefficients: { A: 1.3, B: 1.15, C: 1.05, D: 1 },
-  intro: '',
-  contactPhone: '',
-  contactWhatsapp: ''
+  brandName: 'Investir à Muanda',
+  logoPath: null,
+  title: 'Nos tarifs',
+  subtitle: 'Suivant la distance de l’Océan',
+  promo: true,
+  promoLabel: 'Promo',
+  paymentNote: 'Avec la possibilité de payer par tranche',
+  formats: [
+    { id: 'f2030', label: '20/30', areaM2: 600, prices: { A: 50000, B: 15000, C: 4500, D: null } },
+    { id: 'f1ha', label: '1 ha', areaM2: 10000, prices: { A: 300000, B: 200000, C: 100000, D: null } }
+  ],
+  phones: ['+243 81 81 23 576', '+243 99 83 74 495'],
+  whatsapp: '+243 81 81 23 576',
+  address: '200 Av. Kabinda, Kinshasa',
+  intro: ''
 };
-
-// Standard lot sizes shown in the estimate
-export const LOT_PRESETS = [
-  { label: '20 × 25 m', m2: 500 },
-  { label: '25 × 40 m', m2: 1000 },
-  { label: '50 × 50 m', m2: 2500 }
-];
-
-export function mergeSettings(data) {
-  const d = data && typeof data === 'object' ? data : {};
-  return {
-    ...DEFAULT_PORTAL_SETTINGS,
-    ...d,
-    bandCoefficients: { ...DEFAULT_PORTAL_SETTINGS.bandCoefficients, ...(d.bandCoefficients || {}) }
-  };
-}
 
 const isPrice = (v) => typeof v === 'number' && Number.isFinite(v) && v > 0;
 
-/** Zone (GeoJSON Feature with properties.price_m2) containing the [lng, lat] point, or null */
+export function mergeSettings(data) {
+  const d = data && typeof data === 'object' ? data : {};
+  const s = { ...DEFAULT_PORTAL_SETTINGS };
+  Object.keys(DEFAULT_PORTAL_SETTINGS).forEach((k) => {
+    if (d[k] !== undefined && d[k] !== null && !(k === 'formats' && !Array.isArray(d[k])) && !(k === 'phones' && !Array.isArray(d[k]))) s[k] = d[k];
+  });
+  // Contact entered with the first version of the portal
+  if (d.whatsapp === undefined && d.contactWhatsapp) s.whatsapp = d.contactWhatsapp;
+  if (d.phones === undefined && d.contactPhone) s.phones = [d.contactPhone];
+  s.formats = s.formats
+    .filter((f) => f && String(f.label || '').trim())
+    .map((f) => ({
+      id: f.id || String(f.label),
+      label: String(f.label),
+      areaM2: Number(f.areaM2) > 0 ? Number(f.areaM2) : null,
+      prices: Object.fromEntries(PRICE_BANDS.map((b) => [b.code, isPrice(Number(f.prices?.[b.code])) ? Number(f.prices[b.code]) : null]))
+    }));
+  s.phones = s.phones.map((p) => String(p).trim()).filter(Boolean);
+  return s;
+}
+
+/** Bands that have at least one price: the only rows shown on the price sheet */
+export const pricedBands = (settings) => PRICE_BANDS.filter((b) => settings.formats.some((f) => isPrice(f.prices[b.code])));
+
+/** Zone (GeoJSON Feature) of the concession containing the [lng, lat] point, or null */
 export function zoneAt([lng, lat], zones) {
   const pt = turf.point([lng, lat]);
   return (
@@ -54,14 +71,13 @@ export function zoneAt([lng, lat], zones) {
 }
 
 /**
- * Estimate at a [lng, lat] point.
- * @returns {{ zone, band, distanceMeters, basePrice, coefficient, priceM2, forSale, inConcession }}
- *   priceM2 null = price on request (no base price set)
+ * What the portal shows for a [lng, lat] point.
+ * @returns {{ zone, band, distanceMeters, inConcession, inEasement, offers: Array<{ format, price }> }}
  */
 export function estimateAt([lng, lat], { zones, settings, concession }) {
   const s = mergeSettings(settings);
   let inConcession = true;
-  if (concession?.geometry || concession?.type === 'Polygon') {
+  if (concession) {
     try {
       inConcession = turf.booleanPointInPolygon(turf.point([lng, lat]), concession);
     } catch {
@@ -69,26 +85,19 @@ export function estimateAt([lng, lat], { zones, settings, concession }) {
     }
   }
   const ocean = getOceanZoneInfo([lng, lat]);
-  const bandCode = ocean?.zone || 'D';
-  const zone = zoneAt([lng, lat], zones);
-  const forSale = inConcession && bandCode !== 'UP';
-  const zonePrice = zone ? Number(zone.properties?.price_m2) : NaN;
-  const basePrice = isPrice(zonePrice) ? zonePrice : isPrice(Number(s.defaultPriceM2)) ? Number(s.defaultPriceM2) : null;
-  const coef = Number(s.bandCoefficients[bandCode]);
-  const coefficient = Number.isFinite(coef) && coef > 0 ? coef : 1;
+  const distanceMeters = ocean?.distanceMeters ?? null;
+  const code = distanceMeters == null ? 'D' : distanceMeters <= 200 ? 'A' : distanceMeters <= 400 ? 'B' : distanceMeters <= 600 ? 'C' : 'D';
+  const band = PRICE_BANDS.find((b) => b.code === code);
   return {
-    zone,
-    band: { code: bandCode, name: ocean?.zoneName || 'Zone D', color: ocean?.color || '#10B981' },
-    distanceMeters: ocean?.distanceMeters ?? null,
-    basePrice,
-    coefficient,
-    priceM2: forSale && basePrice != null ? Math.round(basePrice * coefficient * 100) / 100 : null,
-    forSale,
-    inConcession
+    zone: zoneAt([lng, lat], zones),
+    band,
+    distanceMeters,
+    inConcession,
+    inEasement: distanceMeters != null && distanceMeters <= 100,
+    offers: s.formats.map((format) => ({ format, price: format.prices[code] }))
   };
 }
 
-const usd0 = new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 });
-const usd2 = new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'USD', minimumFractionDigits: 0, maximumFractionDigits: 2 });
-
-export const formatUsd = (v) => (v >= 1000 ? usd0.format(v) : usd2.format(v));
+const usd = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 0 });
+/** 50000 -> "50 000 $" */
+export const formatUsd = (v) => `${usd.format(v)} $`;

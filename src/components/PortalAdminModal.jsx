@@ -2,7 +2,6 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { X, Link2, Copy, Check, ExternalLink, Tag, Images, Plus, Trash2, Loader2, MapPin, Upload, Pencil, Eye, EyeOff, Play } from 'lucide-react';
 import {
   fetchPortalAdmin,
-  saveZonePrice,
   savePortalSettings,
   savePlace,
   deletePlace,
@@ -15,7 +14,7 @@ import {
   MAX_MEDIA_PER_PLACE
 } from '../services/portalService';
 import { readPhotoMetadata, getDevicePosition } from '../services/photoService';
-import { COASTAL_BANDS, formatUsd } from '../utils/portalPricing';
+import { PRICE_BANDS } from '../utils/portalPricing';
 import { parseDecimal } from '../utils/geoUtils';
 
 // Admin only: link of the public client portal, prices per zone, and places shown in photos and videos
@@ -48,7 +47,7 @@ function LinkTab() {
   return (
     <div className="space-y-3">
       <p className="text-[13px] text-slate-600">
-        Envoyez ce lien à vos clients. Sans compte, ils voient la concession, les prix indicatifs par zone et les lieux en photos et
+        Envoyez ce lien à vos clients. Sans compte, ils voient la concession, la grille des prix selon la distance de l’océan et les lieux en photos et
         vidéos. Ils ne voient ni les parcelles ni les propriétaires.
       </p>
       <div className="flex items-center gap-2 rounded-lg border border-slate-300 bg-slate-50 px-3 h-10">
@@ -72,42 +71,84 @@ function LinkTab() {
   );
 }
 
-function PricesTab({ zones, settings, onSaved }) {
-  const [prices, setPrices] = useState(() => Object.fromEntries(zones.map((z) => [z.id, numText(z.price_m2)])));
+const formatsToForm = (formats) =>
+  formats.map((f) => ({
+    id: f.id,
+    label: f.label,
+    areaM2: numText(f.areaM2),
+    prices: Object.fromEntries(PRICE_BANDS.map((b) => [b.code, numText(f.prices[b.code])]))
+  }));
+
+function PricesTab({ settings, onSaved }) {
   const [form, setForm] = useState(() => ({
-    defaultPriceM2: numText(settings.defaultPriceM2),
-    coef: Object.fromEntries(COASTAL_BANDS.map((b) => [b.code, numText(settings.bandCoefficients[b.code])])),
-    intro: settings.intro || '',
-    contactPhone: settings.contactPhone || '',
-    contactWhatsapp: settings.contactWhatsapp || ''
+    brandName: settings.brandName || '',
+    logoPath: settings.logoPath || null,
+    title: settings.title || '',
+    subtitle: settings.subtitle || '',
+    promo: !!settings.promo,
+    promoLabel: settings.promoLabel || 'Promo',
+    paymentNote: settings.paymentNote || '',
+    formats: formatsToForm(settings.formats),
+    phones: settings.phones.join('\n'),
+    whatsapp: settings.whatsapp || '',
+    address: settings.address || '',
+    intro: settings.intro || ''
   }));
   const [busy, setBusy] = useState(false);
+  const [logoBusy, setLogoBusy] = useState(false);
   const [message, setMessage] = useState(null);
+  const logoInput = useRef(null);
+  const set = (key, value) => setForm((f) => ({ ...f, [key]: value }));
+  const setFormat = (i, patch) => setForm((f) => ({ ...f, formats: f.formats.map((x, j) => (j === i ? { ...x, ...patch } : x)) }));
+
+  const uploadLogo = async (file) => {
+    if (logoInput.current) logoInput.current.value = '';
+    if (!file) return;
+    setLogoBusy(true);
+    setMessage(null);
+    try {
+      const checked = await checkMediaFile(file);
+      if (checked.type !== 'image') throw new Error('Le logo doit être une image.');
+      const entry = await uploadPortalMedia('marque', file, checked, { keepPng: true });
+      set('logoPath', entry.path);
+    } catch (err) {
+      setMessage({ tone: 'error', text: err.message });
+    } finally {
+      setLogoBusy(false);
+    }
+  };
 
   const save = async () => {
     setMessage(null);
-    const zonePrices = zones.map((z) => [z, toNumberOrNull(prices[z.id])]);
-    const defaultPrice = toNumberOrNull(form.defaultPriceM2);
-    const coefs = Object.fromEntries(COASTAL_BANDS.map((b) => [b.code, toNumberOrNull(form.coef[b.code])]));
-    if (zonePrices.some(([, p]) => Number.isNaN(p)) || Number.isNaN(defaultPrice)) {
-      setMessage({ tone: 'error', text: 'Un prix n’est pas un nombre valide (ex. 12 ou 12,50).' });
-      return;
-    }
-    if (Object.values(coefs).some((c) => c == null || Number.isNaN(c) || c <= 0)) {
-      setMessage({ tone: 'error', text: 'Chaque coefficient doit être un nombre positif (ex. 1,2).' });
-      return;
+    const formats = [];
+    for (const f of form.formats) {
+      if (!f.label.trim()) continue;
+      const area = toNumberOrNull(f.areaM2);
+      const prices = Object.fromEntries(PRICE_BANDS.map((b) => [b.code, toNumberOrNull(f.prices[b.code])]));
+      if (Number.isNaN(area) || Object.values(prices).some((p) => Number.isNaN(p))) {
+        setMessage({ tone: 'error', text: `« ${f.label} » : un prix ou une surface n’est pas un nombre (ex. 50000).` });
+        return;
+      }
+      formats.push({ id: f.id, label: f.label.trim().slice(0, 20), areaM2: area, prices });
     }
     setBusy(true);
     try {
-      await Promise.all(zonePrices.filter(([z, p]) => p !== z.price_m2).map(([z, p]) => saveZonePrice(z.id, p)));
+      if (settings.logoPath && settings.logoPath !== form.logoPath) removeMediaFile(settings.logoPath).catch(() => {});
       await savePortalSettings({
-        defaultPriceM2: defaultPrice,
-        bandCoefficients: coefs,
-        intro: form.intro.trim().slice(0, 300),
-        contactPhone: form.contactPhone.trim(),
-        contactWhatsapp: form.contactWhatsapp.trim()
+        brandName: form.brandName.trim().slice(0, 60),
+        logoPath: form.logoPath,
+        title: form.title.trim().slice(0, 40),
+        subtitle: form.subtitle.trim().slice(0, 80),
+        promo: form.promo,
+        promoLabel: form.promoLabel.trim().slice(0, 16) || 'Promo',
+        paymentNote: form.paymentNote.trim().slice(0, 160),
+        formats,
+        phones: form.phones.split(/\n+/).map((p) => p.trim()).filter(Boolean).slice(0, 4),
+        whatsapp: form.whatsapp.trim(),
+        address: form.address.trim().slice(0, 120),
+        intro: form.intro.trim().slice(0, 300)
       });
-      setMessage({ tone: 'ok', text: 'Tarifs enregistrés : le portail est à jour.' });
+      setMessage({ tone: 'ok', text: 'Enregistré : le portail est à jour.' });
       onSaved();
     } catch (err) {
       setMessage({ tone: 'error', text: err.message });
@@ -119,96 +160,130 @@ function PricesTab({ zones, settings, onSaved }) {
   return (
     <div className="space-y-5">
       <section className="space-y-2">
-        <h3 className="text-[13px] font-semibold text-slate-800">Prix de base au m² (USD) par zone</h3>
-        {zones.map((z) => (
-          <div key={z.id} className="flex items-center gap-2.5">
-            <span className="w-3 h-3 rounded-full flex-shrink-0" style={{ background: z.color }} />
-            <span className="flex-1 min-w-0 truncate text-[13px] text-slate-800">{z.name}</span>
-            <input
-              type="text"
-              inputMode="decimal"
-              value={prices[z.id]}
-              onChange={(e) => setPrices((p) => ({ ...p, [z.id]: e.target.value }))}
-              placeholder="sur demande"
-              aria-label={`Prix au m² de ${z.name}`}
-              className={`${inputClass} w-32 text-right`}
-            />
+        <h3 className="text-[13px] font-semibold text-slate-800">Grille des prix (USD)</h3>
+        <p className="text-[11.5px] text-slate-500">
+          Un prix par format de lot et par distance de l’océan, comme sur votre affiche. Case vide : « Sur demande ». Une ligne de distance
+          sans aucun prix n’est pas affichée.
+        </p>
+        {form.formats.map((f, i) => (
+          <div key={f.id} className="rounded-lg border border-slate-200 p-3 space-y-2">
+            <div className="flex items-end gap-2">
+              <label className="block flex-1 min-w-0">
+                <span className={labelClass}>Format</span>
+                <input value={f.label} onChange={(e) => setFormat(i, { label: e.target.value })} placeholder="20/30, 1 ha…" className={inputClass} />
+              </label>
+              <label className="block w-28">
+                <span className={labelClass}>Surface (m²)</span>
+                <input inputMode="decimal" value={f.areaM2} onChange={(e) => setFormat(i, { areaM2: e.target.value })} placeholder="600" className={`${inputClass} text-right`} />
+              </label>
+              <button
+                type="button"
+                onClick={() => set('formats', form.formats.filter((_, j) => j !== i))}
+                aria-label={`Retirer le format ${f.label}`}
+                className="w-9 h-9 rounded-lg hover:bg-rose-50 text-slate-400 hover:text-rose-600 flex items-center justify-center flex-shrink-0"
+              >
+                <Trash2 className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              {PRICE_BANDS.map((b) => (
+                <label key={b.code} className="block">
+                  <span className={labelClass}>
+                    {b.label} <span className="text-slate-400 font-normal">({b.range})</span>
+                  </span>
+                  <input
+                    inputMode="decimal"
+                    value={f.prices[b.code]}
+                    onChange={(e) => setFormat(i, { prices: { ...f.prices, [b.code]: e.target.value } })}
+                    placeholder="sur demande"
+                    className={`${inputClass} text-right`}
+                  />
+                </label>
+              ))}
+            </div>
           </div>
         ))}
-        <div className="flex items-center gap-2.5">
-          <span className="w-3 h-3 rounded-full flex-shrink-0 bg-slate-300" />
-          <span className="flex-1 min-w-0 text-[13px] text-slate-800">Reste de la concession (hors zones)</span>
-          <input
-            type="text"
-            inputMode="decimal"
-            value={form.defaultPriceM2}
-            onChange={(e) => setForm((f) => ({ ...f, defaultPriceM2: e.target.value }))}
-            placeholder="sur demande"
-            aria-label="Prix au m² hors zones"
-            className={`${inputClass} w-32 text-right`}
-          />
-        </div>
-        <p className="text-[11.5px] text-slate-500">Champ vide : le client voit « Prix sur demande ».</p>
+        <button
+          type="button"
+          onClick={() => set('formats', [...form.formats, { id: `f${Date.now()}`, label: '', areaM2: '', prices: { A: '', B: '', C: '', D: '' } }])}
+          className="h-9 px-3 rounded-lg border border-slate-300 hover:bg-slate-50 text-[13px] font-semibold text-slate-800 flex items-center gap-1.5"
+        >
+          <Plus className="w-4 h-4" /> Ajouter un format de lot
+        </button>
       </section>
 
       <section className="space-y-2">
-        <h3 className="text-[13px] font-semibold text-slate-800">Coefficient selon la distance de l’océan</h3>
-        <p className="text-[11.5px] text-slate-500">Prix affiché = prix de la zone × coefficient. La bande 0-100 m n’est jamais vendable.</p>
+        <h3 className="text-[13px] font-semibold text-slate-800">Affiche</h3>
         <div className="grid grid-cols-2 gap-2">
-          {COASTAL_BANDS.map((b) => (
-            <label key={b.code} className="block">
-              <span className={labelClass}>
-                {b.label} <span className="text-slate-400 font-normal">({b.range.replace(' de l’océan', '')})</span>
-              </span>
-              <input
-                type="text"
-                inputMode="decimal"
-                value={form.coef[b.code]}
-                onChange={(e) => setForm((f) => ({ ...f, coef: { ...f.coef, [b.code]: e.target.value } }))}
-                className={inputClass}
-              />
-            </label>
-          ))}
+          <label className="block">
+            <span className={labelClass}>Titre</span>
+            <input value={form.title} onChange={(e) => set('title', e.target.value)} className={inputClass} />
+          </label>
+          <label className="block">
+            <span className={labelClass}>Sous-titre</span>
+            <input value={form.subtitle} onChange={(e) => set('subtitle', e.target.value)} className={inputClass} />
+          </label>
         </div>
-        {(() => {
-          const z = zones.find((x) => toNumberOrNull(prices[x.id]) > 0);
-          const c = toNumberOrNull(form.coef.A);
-          if (!z || !(c > 0)) return null;
-          const p = toNumberOrNull(prices[z.id]);
-          return <p className="text-[11.5px] text-slate-500">Exemple : {z.name} en zone A = {formatUsd(p)} × {numText(c)} = {formatUsd(p * c)} / m².</p>;
-        })()}
-      </section>
-
-      <section className="space-y-2">
-        <h3 className="text-[13px] font-semibold text-slate-800">Contact affiché aux clients</h3>
-        <div className="grid grid-cols-2 gap-2">
-          <label className="block">
-            <span className={labelClass}>WhatsApp</span>
-            <input type="tel" value={form.contactWhatsapp} onChange={(e) => setForm((f) => ({ ...f, contactWhatsapp: e.target.value }))} placeholder="+243 …" className={inputClass} />
+        <div className="flex items-center gap-3">
+          <label className="flex items-center gap-2 text-[13px] text-slate-800">
+            <input type="checkbox" checked={form.promo} onChange={(e) => set('promo', e.target.checked)} className="w-4 h-4" />
+            Bandeau
           </label>
-          <label className="block">
-            <span className={labelClass}>Téléphone</span>
-            <input type="tel" value={form.contactPhone} onChange={(e) => setForm((f) => ({ ...f, contactPhone: e.target.value }))} placeholder="+243 …" className={inputClass} />
-          </label>
+          <input value={form.promoLabel} onChange={(e) => set('promoLabel', e.target.value)} disabled={!form.promo} aria-label="Texte du bandeau" className={`${inputClass} w-36 disabled:opacity-50`} />
         </div>
         <label className="block">
-          <span className={labelClass}>Message d’accueil (facultatif)</span>
-          <textarea
-            value={form.intro}
-            onChange={(e) => setForm((f) => ({ ...f, intro: e.target.value }))}
-            maxLength={300}
-            rows={2}
-            placeholder="Terrains à vendre face à l’océan, à 10 min de Muanda."
-            className={`${inputClass} h-auto py-2`}
-          />
+          <span className={labelClass}>Phrase sous la grille</span>
+          <input value={form.paymentNote} onChange={(e) => set('paymentNote', e.target.value)} className={inputClass} />
         </label>
+        <div className="flex items-end gap-3">
+          <label className="block flex-1 min-w-0">
+            <span className={labelClass}>Nom de la marque</span>
+            <input value={form.brandName} onChange={(e) => set('brandName', e.target.value)} className={inputClass} />
+          </label>
+          <div className="w-14 h-14 rounded-lg border border-slate-200 bg-slate-50 flex items-center justify-center overflow-hidden flex-shrink-0">
+            {form.logoPath ? <img src={mediaUrl(form.logoPath)} alt="Logo" className="w-full h-full object-contain" /> : <span className="text-[10px] text-slate-400">logo</span>}
+          </div>
+          <button type="button" onClick={() => logoInput.current?.click()} disabled={logoBusy} className="h-9 px-3 rounded-lg border border-slate-300 hover:bg-slate-50 text-[12.5px] font-semibold text-slate-800 flex items-center gap-1.5 flex-shrink-0 disabled:opacity-60">
+            {logoBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Upload className="w-4 h-4" />} Logo
+          </button>
+          {form.logoPath && (
+            <button type="button" onClick={() => set('logoPath', null)} aria-label="Retirer le logo" className="w-9 h-9 rounded-lg hover:bg-rose-50 text-slate-400 hover:text-rose-600 flex items-center justify-center flex-shrink-0">
+              <Trash2 className="w-4 h-4" />
+            </button>
+          )}
+          <input ref={logoInput} type="file" accept="image/png,image/jpeg,image/webp" hidden onChange={(e) => uploadLogo(e.target.files?.[0])} />
+        </div>
+        <label className="block">
+          <span className={labelClass}>Message sous la grille (facultatif)</span>
+          <textarea value={form.intro} onChange={(e) => set('intro', e.target.value)} maxLength={300} rows={2} className={`${inputClass} h-auto py-2`} />
+        </label>
+      </section>
+
+      <section className="space-y-2">
+        <h3 className="text-[13px] font-semibold text-slate-800">Contacts</h3>
+        <div className="grid grid-cols-2 gap-2">
+          <label className="block">
+            <span className={labelClass}>Téléphones (un par ligne)</span>
+            <textarea value={form.phones} onChange={(e) => set('phones', e.target.value)} rows={2} className={`${inputClass} h-auto py-2`} />
+          </label>
+          <div className="space-y-2">
+            <label className="block">
+              <span className={labelClass}>WhatsApp</span>
+              <input type="tel" value={form.whatsapp} onChange={(e) => set('whatsapp', e.target.value)} placeholder="+243 …" className={inputClass} />
+            </label>
+            <label className="block">
+              <span className={labelClass}>Adresse</span>
+              <input value={form.address} onChange={(e) => set('address', e.target.value)} className={inputClass} />
+            </label>
+          </div>
+        </div>
       </section>
 
       {message && (
         <p className={`text-[12.5px] rounded-lg px-3 py-2 ${message.tone === 'ok' ? 'bg-emerald-50 text-emerald-800' : 'bg-rose-50 text-rose-800'}`}>{message.text}</p>
       )}
-      <button type="button" onClick={save} disabled={busy} className="h-10 px-5 rounded-lg bg-brand-700 hover:bg-brand-800 text-white text-[13px] font-semibold flex items-center gap-2 disabled:opacity-60">
-        {busy && <Loader2 className="w-4 h-4 animate-spin" />} Enregistrer les tarifs
+      <button type="button" onClick={save} disabled={busy || logoBusy} className="h-10 px-5 rounded-lg bg-brand-700 hover:bg-brand-800 text-white text-[13px] font-semibold flex items-center gap-2 disabled:opacity-60">
+        {busy && <Loader2 className="w-4 h-4 animate-spin" />} Enregistrer
       </button>
     </div>
   );
@@ -480,7 +555,7 @@ function PlacesTab({ places, defaultPosition, onChanged }) {
 
 const TABS = [
   { id: 'link', label: 'Lien', Icon: Link2 },
-  { id: 'prices', label: 'Tarifs', Icon: Tag },
+  { id: 'prices', label: 'Tarifs et affiche', Icon: Tag },
   { id: 'places', label: 'Lieux', Icon: Images }
 ];
 
@@ -539,7 +614,7 @@ export default function PortalAdminModal({ isOpen, onClose, defaultPosition }) {
               <Loader2 className="w-4 h-4 animate-spin" /> Chargement…
             </div>
           )}
-          {tab === 'prices' && data && <PricesTab key={JSON.stringify(data.settings)} zones={data.zones} settings={data.settings} onSaved={load} />}
+          {tab === 'prices' && data && <PricesTab key={JSON.stringify(data.settings)} settings={data.settings} onSaved={load} />}
           {tab === 'places' && data && <PlacesTab places={data.places} defaultPosition={defaultPosition} onChanged={load} />}
         </div>
       </div>
