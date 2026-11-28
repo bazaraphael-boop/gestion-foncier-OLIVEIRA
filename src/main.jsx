@@ -1,4 +1,4 @@
-import { StrictMode } from 'react'
+import { StrictMode, lazy, Suspense } from 'react'
 import { createRoot } from 'react-dom/client'
 import './index.css'
 import App from './App.jsx'
@@ -30,11 +30,22 @@ if (typeof window !== 'undefined' && 'caches' in window) {
 // QR code of a relevé: public verification page, without sign-in
 const params = new URLSearchParams(window.location.search);
 const isVerifyPage = params.has('verifier');
+// Client portal: public, without an account (…/?portail)
+const isPortalPage = params.has('portail');
+const PortalPage = lazy(() => import('./components/PortalPage.jsx'));
 
 createRoot(document.getElementById('root')).render(
   <StrictMode>
     <ErrorBoundary>
-      {isVerifyPage ? <VerifyRelevePage token={params.get('verifier')} /> : <App />}
+      {isPortalPage ? (
+        <Suspense fallback={null}>
+          <PortalPage />
+        </Suspense>
+      ) : isVerifyPage ? (
+        <VerifyRelevePage token={params.get('verifier')} />
+      ) : (
+        <App />
+      )}
     </ErrorBoundary>
   </StrictMode>,
 )

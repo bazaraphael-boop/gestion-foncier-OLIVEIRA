@@ -34,6 +34,7 @@ Il n'y a plus de portail client à code PIN.
    11. `migrations/20261102000000_admin_mfa_and_releve_code.sql` (double vérification de l'admin, code imprimé des relevés)
    12. `migrations/20261103000000_surveyor_server_time.sql` (suivi des arpenteurs : heure fixée par le serveur)
    13. `migrations/20261104000000_surveyor_devices_shared_account.sql` (plusieurs arpenteurs sur un seul compte)
+   14. `migrations/20261128000000_client_portal.sql` (portail client public : tarifs par zone, lieux en photos et vidéos)
 4. **Attribuer les rôles** : dans le SQL Editor, exécuter les requêtes `insert into public.profiles`
    de la section 5 du script, en y mettant les vrais e-mails.
 5. **Vérifier** : *Table Editor → parcels* doit afficher « RLS enabled ». Depuis un terminal, sans
@@ -69,4 +70,10 @@ Il n'y a plus de portail client à code PIN.
   apparaissent sur la carte de l'admin (encadré « Arpenteurs »). Une petite mention le lui indique à
   l'écran ; prévenez-le aussi par écrit (contrat ou règlement intérieur). Les trajets de plus de 30 jours sont supprimés
   automatiquement.
+- **Portail client** : *Outils → Portail client*. L'onglet *Lien* donne l'adresse à envoyer aux clients
+  (`…/?portail`, sans compte). L'onglet *Tarifs* fixe le prix de base au m² (USD) de chaque zone et le
+  coefficient de chaque bande littorale (prix affiché = prix de la zone × coefficient ; la bande 0-100 m
+  n'est jamais vendable). L'onglet *Lieux* ajoute des points sur la carte avec photos et vidéos de 10 s
+  maximum (30 Mo). Les médias sont dans *Storage → portal-media*, en lecture publique : n'y mettez que des
+  images de présentation. Le portail ne montre ni les parcelles ni les propriétaires.
 - **Mot de passe oublié** : *Authentication → Users → … → Send password recovery*.

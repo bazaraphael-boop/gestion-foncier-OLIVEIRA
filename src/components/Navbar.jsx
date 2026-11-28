@@ -19,7 +19,8 @@ import {
   PenTool,
   Menu,
   Layers3,
-  BookOpen
+  BookOpen,
+  Store
 } from 'lucide-react';
 import { exportParcelsToGeoJSON, calculateArea } from '../utils/geoUtils';
 
@@ -56,6 +57,7 @@ export default function Navbar({
   onSelectView,
   zones = [],
   onOpenZoneManager,
+  onOpenPortalAdmin,
   onOpenGuide
 }) {
   const [showToolsDropdown, setShowToolsDropdown] = useState(false);
@@ -223,6 +225,12 @@ export default function Navbar({
                   <FileCode2 className={MENU_ICON} />
                   <span>Importer des parcelles (GeoJSON)</span>
                 </button>
+                {onOpenPortalAdmin && (
+                  <button role="menuitem" onClick={runAndClose(onOpenPortalAdmin)} className={MENU_ITEM}>
+                    <Store className={MENU_ICON} />
+                    <span>Portail client (lien, tarifs, lieux en images)</span>
+                  </button>
+                )}
                 {onOpenZoneManager && (
                   <button role="menuitem" onClick={runAndClose(onOpenZoneManager)} className={MENU_ITEM}>
                     <Layers3 className={MENU_ICON} />
