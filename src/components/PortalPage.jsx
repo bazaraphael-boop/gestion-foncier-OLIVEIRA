@@ -4,7 +4,7 @@ import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import * as turf from '@turf/turf';
 import { Loader2, WifiOff, X, Phone, MessageCircle, ChevronLeft, ChevronRight, ChevronsRight, MapPin, Hand, Info, Play, Maximize2 } from 'lucide-react';
-import { COASTAL_ZONES } from '../utils/coastalZones';
+import { COASTAL_ZONES, OCEAN_COASTLINE_LEAFLET } from '../utils/coastalZones';
 import { fetchPortalData, mediaUrl } from '../services/portalService';
 import { estimateAt, formatUsd, pricedBands, PRICE_BANDS } from '../utils/portalPricing';
 import { parseKMLToGeoJSON, extractMainConcessionPolygon } from '../utils/kmlParser';
@@ -40,7 +40,37 @@ const placeIcon = (count) =>
 // Coastal strips drawn for each price band (Zone A of the price sheet = 0 to 200 m: two strips)
 const BAND_STRIPS = { A: ['zone_up', 'zone_a'], B: ['zone_b'], C: ['zone_c'], D: [] };
 
-function bandBounds(code) {
+// Zone D: the part of the concession farther than 600 m from the ocean (same coastline as the
+// distance shown to the client), i.e. the concession minus a 600 m band along the coast
+const zoneDCache = new WeakMap();
+function zoneDOf(concession) {
+  if (!concession) return null;
+  if (zoneDCache.has(concession)) return zoneDCache.get(concession);
+  let result = null;
+  try {
+    const coast = turf.lineString(OCEAN_COASTLINE_LEAFLET.map(([lat, lng]) => [lng, lat]));
+    const band600 = turf.buffer(coast, 600, { units: 'meters', steps: 16 });
+    result = turf.difference(turf.featureCollection([concession, band600]));
+  } catch {
+    result = null;
+  }
+  zoneDCache.set(concession, result);
+  return result;
+}
+
+/** Rings of a Polygon / MultiPolygon as Leaflet [lat, lng] positions */
+const toLeafletPositions = (geometry) =>
+  geometry.type === 'Polygon'
+    ? geometry.coordinates.map(toLatLng)
+    : geometry.coordinates.map((poly) => poly.map(toLatLng));
+
+function bandBounds(code, concession) {
+  if (code === 'D') {
+    const d = zoneDOf(concession);
+    if (!d) return null;
+    const [minX, minY, maxX, maxY] = turf.bbox(d);
+    return L.latLngBounds([minY, minX], [maxY, maxX]);
+  }
   const pts = COASTAL_ZONES.filter((z) => BAND_STRIPS[code]?.includes(z.id)).flatMap((z) => z.coordinates);
   return pts.length ? L.latLngBounds(pts) : null;
 }
@@ -50,7 +80,7 @@ function FitView({ concession, focusBand, animate = false }) {
   const map = useMap();
   useEffect(() => {
     map.invalidateSize();
-    const bounds = focusBand ? bandBounds(focusBand) : null;
+    const bounds = focusBand ? bandBounds(focusBand, concession) : null;
     if (bounds) {
       if (animate) map.flyToBounds(bounds, { padding: [24, 24], duration: 0.9 });
       else map.fitBounds(bounds, { padding: [24, 24] });
@@ -93,7 +123,14 @@ function MapLayers({ data, focusBand, pickedPoint, onPlace }) {
         <Polygon
           positions={toLatLng(data.concession.geometry.coordinates[0])}
           interactive={false}
-          pathOptions={{ color: '#f97316', weight: 3, dashArray: '10, 7', fill: focusBand === 'D', fillColor: '#e9f542', fillOpacity: 0.15 }}
+          pathOptions={{ color: '#f97316', weight: 3, dashArray: '10, 7', fill: false }}
+        />
+      )}
+      {focusBand === 'D' && zoneDOf(data.concession) && (
+        <Polygon
+          positions={toLeafletPositions(zoneDOf(data.concession).geometry)}
+          interactive={false}
+          pathOptions={{ color: '#e9f542', weight: 3, fillColor: '#e9f542', fillOpacity: 0.35 }}
         />
       )}
       {data.zones.map((z) => (
