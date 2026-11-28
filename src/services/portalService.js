@@ -180,13 +180,16 @@ export async function checkMediaFile(file) {
 }
 
 /** Uploads one checked file; returns the media entry { path, type, duration } */
-export async function uploadPortalMedia(placeId, file, checked) {
+export async function uploadPortalMedia(placeId, file, checked, { keepPng = false } = {}) {
   const client = adminClient();
   const stamp = `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
   let body = file;
   let contentType = file.type;
   let ext;
-  if (checked.type === 'image') {
+  if (checked.type === 'image' && keepPng && file.type === 'image/png' && file.size <= 2 * 1024 * 1024) {
+    // A logo keeps its transparent background
+    ext = 'png';
+  } else if (checked.type === 'image') {
     body = await compressImage(file);
     contentType = 'image/jpeg';
     ext = 'jpg';

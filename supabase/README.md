@@ -71,9 +71,10 @@ Il n'y a plus de portail client à code PIN.
   l'écran ; prévenez-le aussi par écrit (contrat ou règlement intérieur). Les trajets de plus de 30 jours sont supprimés
   automatiquement.
 - **Portail client** : *Outils → Portail client*. L'onglet *Lien* donne l'adresse à envoyer aux clients
-  (`…/?portail`, sans compte). L'onglet *Tarifs* fixe le prix de base au m² (USD) de chaque zone et le
-  coefficient de chaque bande littorale (prix affiché = prix de la zone × coefficient ; la bande 0-100 m
-  n'est jamais vendable). L'onglet *Lieux* ajoute des points sur la carte avec photos et vidéos de 10 s
-  maximum (30 Mo). Les médias sont dans *Storage → portal-media*, en lecture publique : n'y mettez que des
-  images de présentation. Le portail ne montre ni les parcelles ni les propriétaires.
+  (`…/?portail`, sans compte). L'onglet *Tarifs et affiche* règle la grille des prix (un prix en USD par
+  format de lot et par distance de l'océan : zone A 0-200 m, B 201-400 m, C 401-600 m, D au-delà), le
+  bandeau « Promo », le logo, les téléphones, le WhatsApp et l'adresse. L'onglet *Lieux* ajoute des points
+  sur la carte avec photos et vidéos de 10 s maximum (30 Mo). Les médias sont dans *Storage → portal-media*,
+  en lecture publique : n'y mettez que des images de présentation. Le portail ne montre ni les parcelles ni
+  les propriétaires.
 - **Mot de passe oublié** : *Authentication → Users → … → Send password recovery*.
