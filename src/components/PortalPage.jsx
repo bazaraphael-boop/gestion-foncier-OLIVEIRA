@@ -182,7 +182,7 @@ function ClickToEstimate({ onPick }) {
 
 function Chevron() {
   return (
-    <span className="w-7 h-7 rounded-full flex items-center justify-center flex-shrink-0" style={{ background: GREEN }}>
+    <span className="w-6 h-6 min-[375px]:w-7 min-[375px]:h-7 rounded-full flex items-center justify-center flex-shrink-0" style={{ background: GREEN }}>
       <ChevronsRight className="w-4 h-4 text-white" strokeWidth={3} />
     </span>
   );
@@ -257,7 +257,7 @@ function PriceGrid({ settings, onSelect }) {
       <div className="space-y-3">
         {formats.map((f) => (
           <div key={f.id} className="flex border-2 border-slate-200 rounded-md overflow-hidden">
-            <div className="w-[72px] sm:w-[110px] flex-shrink-0 bg-[#c9c9c9] flex flex-col items-center justify-center px-1 py-3">
+            <div className="w-[64px] min-[375px]:w-[72px] sm:w-[110px] flex-shrink-0 bg-[#c9c9c9] flex flex-col items-center justify-center px-1 py-3">
               <span className="text-white font-extrabold text-[22px] sm:text-[30px] leading-none text-center drop-shadow-[0_1px_1px_rgba(0,0,0,0.15)]">{f.label}</span>
               {f.areaM2 && f.label.toLowerCase().indexOf('ha') === -1 && (
                 <span className="mt-1 text-[10.5px] font-semibold text-white/90">{nf.format(f.areaM2)} m²</span>
@@ -273,11 +273,11 @@ function PriceGrid({ settings, onSelect }) {
                     className="w-full flex items-center gap-2 sm:gap-3 rounded-lg -mx-1 px-1 py-0.5 hover:bg-emerald-50 active:bg-emerald-100 transition-colors cursor-pointer"
                   >
                   <div className="flex-1 min-w-0 text-center leading-tight">
-                    <div className="font-extrabold text-[13.5px] sm:text-[17px] text-slate-950 uppercase whitespace-nowrap">{b.range}</div>
+                    <div className="font-extrabold text-[12.5px] min-[375px]:text-[13.5px] sm:text-[17px] text-slate-950 uppercase">{b.range}</div>
                     <div className="text-[11px] sm:text-[12.5px] text-slate-700 uppercase">({b.label})</div>
                   </div>
                   <Chevron />
-                  <div className="w-[92px] sm:w-[130px] text-right font-extrabold text-[15px] sm:text-[20px] text-slate-950 tabular-nums whitespace-nowrap">
+                  <div className="min-w-[74px] min-[375px]:min-w-[88px] sm:min-w-[130px] text-right font-extrabold text-[14px] min-[375px]:text-[15px] sm:text-[20px] text-slate-950 tabular-nums whitespace-nowrap">
                     {f.prices[b.code] ? formatUsd(f.prices[b.code]) : <span className="text-[12px] font-semibold text-slate-500">Sur demande</span>}
                   </div>
                   </button>

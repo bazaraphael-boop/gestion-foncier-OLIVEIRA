@@ -6,10 +6,10 @@ import { getOceanZoneInfo } from './coastalZones';
 // easement of the State, which the portal points out.
 
 export const PRICE_BANDS = [
-  { code: 'A', label: 'Zone A', range: '0 à 200 m' },
-  { code: 'B', label: 'Zone B', range: '201 à 400 m' },
-  { code: 'C', label: 'Zone C', range: '401 à 600 m' },
-  { code: 'D', label: 'Zone D', range: 'Plus de 600 m' }
+  { code: 'A', label: 'Zone A', range: '0 à 200\u00a0m' },
+  { code: 'B', label: 'Zone B', range: '201 à 400\u00a0m' },
+  { code: 'C', label: 'Zone C', range: '401 à 600\u00a0m' },
+  { code: 'D', label: 'Zone D', range: 'Plus de 600\u00a0m' }
 ];
 
 export const DEFAULT_PORTAL_SETTINGS = {
@@ -20,8 +20,8 @@ export const DEFAULT_PORTAL_SETTINGS = {
   promoLabel: 'Promo',
   paymentNote: 'Avec la possibilité de payer par tranche',
   formats: [
-    { id: 'f2030', label: '20/30', areaM2: 600, prices: { A: 50000, B: 15000, C: 4500, D: null } },
-    { id: 'f1ha', label: '1 ha', areaM2: 10000, prices: { A: 300000, B: 200000, C: 100000, D: null } }
+    { id: 'f2030', label: '20/30', areaM2: 600, prices: { A: 30000, B: 18000, C: 9000, D: 4500 } },
+    { id: 'f1ha', label: '1 ha', areaM2: 10000, prices: { A: 300000, B: 150000, C: 80000, D: 20000 } }
   ],
   phones: ['+243 81 81 23 576', '+243 99 83 74 495'],
   whatsapp: '+243 81 81 23 576',
