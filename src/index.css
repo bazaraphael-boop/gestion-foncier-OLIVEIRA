@@ -178,6 +178,11 @@
   box-shadow: none;
 }
 
+/* Client portal: richer, sharper satellite colours (tiles come out flat and slightly hazy) */
+.portal-satellite-tiles img.leaflet-tile {
+  filter: contrast(1.08) saturate(1.18) brightness(1.03);
+}
+
 /* Relevé Parcellaire: print only the official sheet (A4), with its colours and plans */
 @media print {
   @page {

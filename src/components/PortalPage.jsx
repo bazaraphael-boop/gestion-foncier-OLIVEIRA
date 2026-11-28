@@ -93,17 +93,24 @@ function FitView({ concession, focusBand, animate = false }) {
   return null;
 }
 
+const BASE_LAYERS = {
+  satellite: { lyrs: 'y', label: 'Satellite' },
+  relief: { lyrs: 'p', label: 'Relief' },
+  plan: { lyrs: 'm', label: 'Plan' }
+};
+
 function MapLayers({ data, focusBand, pickedPoint, onPlace, baseLayer = 'satellite' }) {
   return (
     <>
-      {/* Satellite with roads and place names (hybrid), or road map */}
+      {/* Satellite with roads and names, relief, or road map. scale=2: sharp tiles on phone screens */}
       <TileLayer
         key={baseLayer}
         attribution="© Google"
-        url={`https://{s}.google.com/vt/lyrs=${baseLayer === 'plan' ? 'm' : 'y'}&x={x}&y={y}&z={z}&hl=fr`}
+        url={`https://{s}.google.com/vt/lyrs=${BASE_LAYERS[baseLayer]?.lyrs || 'y'}&x={x}&y={y}&z={z}&hl=fr&scale=2`}
         subdomains={['mt0', 'mt1', 'mt2', 'mt3']}
-        maxNativeZoom={19}
-        maxZoom={19}
+        className={baseLayer === 'satellite' ? 'portal-satellite-tiles' : ''}
+        maxNativeZoom={20}
+        maxZoom={21}
       />
       {COASTAL_ZONES.map((band) => {
         const focused = focusBand && BAND_STRIPS[focusBand]?.includes(band.id);
@@ -113,11 +120,14 @@ function MapLayers({ data, focusBand, pickedPoint, onPlace, baseLayer = 'satelli
             key={band.id}
             positions={band.coordinates}
             interactive={false}
+            // Landscape stays visible: thin lines only, a fill only on the zone of the chosen price
             pathOptions={{
-              color: focused ? '#e9f542' : band.strokeColor,
-              weight: focused ? 3 : 1,
-              fillColor: focused ? '#e9f542' : band.color,
-              fillOpacity: focused ? 0.45 : dimmed ? 0.04 : band.fillOpacity * 0.5
+              color: focused ? '#e9f542' : '#ffffff',
+              weight: focused ? 2.5 : 1,
+              opacity: focused ? 1 : dimmed ? 0.25 : 0.55,
+              dashArray: focused ? null : '3, 5',
+              fillColor: '#e9f542',
+              fillOpacity: focused ? 0.28 : 0
             }}
           />
         );
@@ -126,14 +136,14 @@ function MapLayers({ data, focusBand, pickedPoint, onPlace, baseLayer = 'satelli
         <Polygon
           positions={toLatLng(data.concession.geometry.coordinates[0])}
           interactive={false}
-          pathOptions={{ color: '#f97316', weight: 3, dashArray: '10, 7', fill: false }}
+          pathOptions={{ color: '#fbbf24', weight: 2.5, opacity: 0.95, dashArray: '9, 6', fill: false }}
         />
       )}
       {focusBand === 'D' && zoneDOf(data.concession) && (
         <Polygon
           positions={toLeafletPositions(zoneDOf(data.concession).geometry)}
           interactive={false}
-          pathOptions={{ color: '#e9f542', weight: 3, fillColor: '#e9f542', fillOpacity: 0.35 }}
+          pathOptions={{ color: '#e9f542', weight: 2.5, fillColor: '#e9f542', fillOpacity: 0.25 }}
         />
       )}
       {data.zones.map((z) => (
@@ -141,7 +151,7 @@ function MapLayers({ data, focusBand, pickedPoint, onPlace, baseLayer = 'satelli
           key={z.id}
           positions={toLatLng(z.geometry.coordinates[0])}
           interactive={false}
-          pathOptions={{ color: z.properties.color, weight: 2, fillColor: z.properties.color, fillOpacity: 0.1 }}
+          pathOptions={{ color: z.properties.color, weight: 1.5, fillColor: z.properties.color, fillOpacity: 0.05 }}
         >
           <Tooltip permanent direction="center" className="zone-name-label" opacity={0.95}>
             {z.properties.name}
@@ -187,10 +197,7 @@ function MapOverlay({ data, focus, onFocusAll, pickedPoint, onPick, onPlace, onC
           <MapLayers data={data} focusBand={focus?.band} pickedPoint={pickedPoint} onPlace={onPlace} baseLayer={baseLayer} />
         </MapContainer>
         <div className="absolute top-3 right-3 z-[1000] flex rounded-full bg-white shadow-lg p-1" role="group" aria-label="Fond de carte">
-          {[
-            ['satellite', 'Satellite'],
-            ['plan', 'Plan']
-          ].map(([id, label]) => (
+          {Object.entries(BASE_LAYERS).map(([id, { label }]) => (
             <button
               key={id}
               type="button"
