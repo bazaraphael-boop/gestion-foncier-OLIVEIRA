@@ -145,6 +145,21 @@ function MapLayers({ data, focusBand, pickedPoint, onPlace, baseLayer = 'satelli
           pathOptions={{ color: '#e9f542', weight: 2.5, fillColor: '#e9f542', fillOpacity: 0.25 }}
         />
       )}
+      {/* Areas already sold or occupied (drawn by the admin) */}
+      {(data.settings?.occupied || []).map((o) => (
+        <Polygon
+          key={o.id}
+          positions={toLatLng(o.geometry.coordinates[0])}
+          interactive={false}
+          pathOptions={{ color: '#ef4444', weight: 2, fillColor: '#dc2626', fillOpacity: 0.45 }}
+        >
+          {o.name && o.name !== 'Parcelle occupée' && (
+            <Tooltip permanent direction="center" className="zone-name-label" opacity={0.95}>
+              {o.name}
+            </Tooltip>
+          )}
+        </Polygon>
+      ))}
       {data.zones.map((z) => (
         <Polygon
           key={z.id}
@@ -195,6 +210,11 @@ function MapOverlay({ data, focus, onFocusAll, pickedPoint, onPick, onPlace, onC
           <ClickToEstimate onPick={onPick} />
           <MapLayers data={data} focusBand={focus?.band} pickedPoint={pickedPoint} onPlace={onPlace} baseLayer={baseLayer} />
         </MapContainer>
+        {data.settings?.occupied?.length > 0 && (
+          <div className="absolute top-3 left-3 z-[1000] rounded-full bg-white shadow-lg h-10 px-3.5 flex items-center gap-2 text-[12.5px] font-bold text-slate-800">
+            <span className="w-3.5 h-3.5 rounded-sm bg-[#dc2626]/80 border-2 border-[#ef4444]" /> Déjà occupé
+          </div>
+        )}
         <div className="absolute top-3 right-3 z-[1000] flex rounded-full bg-white shadow-lg p-1" role="group" aria-label="Fond de carte">
           {Object.entries(BASE_LAYERS).map(([id, { label }]) => (
             <button
@@ -381,6 +401,14 @@ function EstimateSheet({ estimate, settings, onClose }) {
             </div>
             {zoneName && <div className="text-[12.5px] text-white/85 mt-1">{zoneName}</div>}
           </div>
+          {estimate.occupied ? (
+            <div className="rounded-xl bg-rose-50 border-2 border-rose-200 p-4">
+              <div className="font-extrabold uppercase text-[16px] text-rose-700">Déjà occupé</div>
+              <p className="text-[13px] text-rose-900 mt-1">
+                Ce terrain{estimate.occupied.name && estimate.occupied.name !== 'Zone occupée' && estimate.occupied.name !== 'Parcelle occupée' ? ` (${estimate.occupied.name})` : ''} n’est plus disponible. Contactez-nous : nous vous proposerons les terrains libres les plus proches.
+              </p>
+            </div>
+          ) : (
           <div className="space-y-2">
             {estimate.offers.map(({ format, price }) => (
               <div key={format.id} className="flex items-center gap-3 rounded-xl border-2 border-slate-200 px-3 py-2.5">
@@ -391,6 +419,7 @@ function EstimateSheet({ estimate, settings, onClose }) {
               </div>
             ))}
           </div>
+          )}
           {estimate.inEasement && (
             <p className="rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-[12.5px] p-3">
               Les 100 premiers mètres depuis l’océan sont une servitude de l’État : renseignez-vous auprès de la Concession avant tout projet de construction.

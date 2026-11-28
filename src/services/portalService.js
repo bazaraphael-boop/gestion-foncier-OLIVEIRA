@@ -93,10 +93,14 @@ export async function saveZonePrice(zoneId, priceM2) {
   if (error) throw new Error(friendlyError(error));
 }
 
-export async function savePortalSettings(settings) {
-  const { error } = await adminClient()
+/** Saves part of the portal settings: the other keys (prices, occupied areas…) are kept */
+export async function savePortalSettings(patch) {
+  const client = adminClient();
+  const current = await client.from('portal_settings').select('data').eq('id', 1).maybeSingle();
+  if (current.error) throw new Error(friendlyError(current.error));
+  const { error } = await client
     .from('portal_settings')
-    .upsert({ id: 1, data: settings, updated_at: new Date().toISOString() });
+    .upsert({ id: 1, data: { ...(current.data?.data || {}), ...patch }, updated_at: new Date().toISOString() });
   if (error) throw new Error(friendlyError(error));
 }
 
