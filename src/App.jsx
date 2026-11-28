@@ -19,6 +19,7 @@ const KmlImporter = lazy(() => import('./components/KmlImporter'));
 const KmlParcelImporterModal = lazy(() => import('./components/KmlParcelImporterModal'));
 const CadastreBatchModal = lazy(() => import('./components/CadastreBatchModal'));
 const ZoneManagerModal = lazy(() => import('./components/ZoneManagerModal'));
+const PortalAdminModal = lazy(() => import('./components/PortalAdminModal'));
 const GeoJsonImporterModal = lazy(() => import('./components/GeoJsonImporterModal'));
 const SupabaseModal = lazy(() => import('./components/SupabaseModal'));
 const AdminSecurityModal = lazy(() => import('./components/AdminSecurityModal'));
@@ -152,6 +153,7 @@ export default function App() {
   const [isKmlParcelImporterOpen, setIsKmlParcelImporterOpen] = useState(false);
   const [isCadastreBatchOpen, setIsCadastreBatchOpen] = useState(false);
   const [isZoneManagerOpen, setIsZoneManagerOpen] = useState(false);
+  const [isPortalAdminOpen, setIsPortalAdminOpen] = useState(false);
   const [zoneDraftPoints, setZoneDraftPoints] = useState(null); // [[lat, lng]] traced on the map for a new zone
   const [isGeoJsonImporterOpen, setIsGeoJsonImporterOpen] = useState(false);
   const [isSupabaseModalOpen, setIsSupabaseModalOpen] = useState(false);
@@ -997,6 +999,7 @@ La modification reste visible sur cet appareil mais n'est pas partagée.`);
           zones={zones}
           onSelectView={(view) => (view === 'global' ? handleReturnToGlobal() : handleExploreSubZone(view))}
           onOpenZoneManager={isAdmin ? () => setIsZoneManagerOpen(true) : undefined}
+          onOpenPortalAdmin={isAdmin ? () => setIsPortalAdminOpen(true) : undefined}
           onOpenGuide={() => setShowOnboarding(true)}
         />
       )}
@@ -1278,6 +1281,21 @@ La modification reste visible sur cet appareil mais n'est pas partagée.`);
                 setIsFormOpen(false);
                 setIsCadastreBatchOpen(true);
               }}
+            />
+          )}
+
+          {isPortalAdminOpen && isAdmin && (
+            <PortalAdminModal
+              isOpen={isPortalAdminOpen}
+              onClose={() => setIsPortalAdminOpen(false)}
+              defaultPosition={(() => {
+                try {
+                  const [lng, lat] = turf.centroid(concessionPolygon).geometry.coordinates;
+                  return [lat, lng];
+                } catch {
+                  return null;
+                }
+              })()}
             />
           )}
 
