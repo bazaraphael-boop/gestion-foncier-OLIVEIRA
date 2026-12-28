@@ -20,6 +20,7 @@ const KmlParcelImporterModal = lazy(() => import('./components/KmlParcelImporter
 const CadastreBatchModal = lazy(() => import('./components/CadastreBatchModal'));
 const ZoneManagerModal = lazy(() => import('./components/ZoneManagerModal'));
 const PortalAdminModal = lazy(() => import('./components/PortalAdminModal'));
+const BorneFinder = lazy(() => import('./components/BorneFinder'));
 const GeoJsonImporterModal = lazy(() => import('./components/GeoJsonImporterModal'));
 const SupabaseModal = lazy(() => import('./components/SupabaseModal'));
 const AdminSecurityModal = lazy(() => import('./components/AdminSecurityModal'));
@@ -155,6 +156,11 @@ export default function App() {
   const [isCadastreBatchOpen, setIsCadastreBatchOpen] = useState(false);
   const [isZoneManagerOpen, setIsZoneManagerOpen] = useState(false);
   const [isPortalAdminOpen, setIsPortalAdminOpen] = useState(false);
+  // Field guidance to the bornes: opened from Outils, from a parcel, or by the link …/?bornes=RMB/385
+  const [borneFinder, setBorneFinder] = useState(() => {
+    const params = new URLSearchParams(window.location.search);
+    return params.has('bornes') ? { query: params.get('bornes') || '', parcel: null } : null;
+  });
   const [portalOccupied, setPortalOccupied] = useState([]); // occupied areas drawn for the client portal, shown on the admin map
   const [portalAdminTab, setPortalAdminTab] = useState('link');
   const [drawingForOccupied, setDrawingForOccupied] = useState(false); // trace started from "Portail client → Zones occupées"
@@ -1028,6 +1034,7 @@ La modification reste visible sur cet appareil mais n'est pas partagée.`);
           onOpenZoneManager={isAdmin ? () => setIsZoneManagerOpen(true) : undefined}
           onOpenPortalAdmin={isAdmin ? () => setIsPortalAdminOpen(true) : undefined}
           onOpenGuide={() => setShowOnboarding(true)}
+          onOpenBorneFinder={() => setBorneFinder({ query: '', parcel: null })}
         />
       )}
 
@@ -1294,6 +1301,10 @@ La modification reste visible sur cet appareil mais n'est pas partagée.`);
               isVisitorMode={false}
               isArpenteur={isArpenteur}
               concessionPolygon={concessionPolygon}
+              onFindBornes={() => {
+                setBorneFinder({ query: '', parcel: selectedParcel });
+                setSelectedParcel(null);
+              }}
             />
           )}
 
@@ -1323,6 +1334,15 @@ La modification reste visible sur cet appareil mais n'est pas partagée.`);
                 setIsFormOpen(false);
                 setIsCadastreBatchOpen(true);
               }}
+            />
+          )}
+
+          {borneFinder && (
+            <BorneFinder
+              parcels={[...(globalParcels || []), ...(isetechParcels || [])]}
+              initialQuery={borneFinder.query}
+              initialParcel={borneFinder.parcel}
+              onClose={() => setBorneFinder(null)}
             />
           )}
 

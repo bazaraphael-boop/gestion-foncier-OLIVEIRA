@@ -20,7 +20,8 @@ import {
   Menu,
   Layers3,
   BookOpen,
-  Store
+  Store,
+  Target
 } from 'lucide-react';
 import { exportParcelsToGeoJSON, calculateArea } from '../utils/geoUtils';
 
@@ -58,7 +59,8 @@ export default function Navbar({
   zones = [],
   onOpenZoneManager,
   onOpenPortalAdmin,
-  onOpenGuide
+  onOpenGuide,
+  onOpenBorneFinder
 }) {
   const [showToolsDropdown, setShowToolsDropdown] = useState(false);
   const dropdownRef = useRef(null);
@@ -214,6 +216,12 @@ export default function Navbar({
                 role="menu"
                 className="absolute right-0 top-full mt-2 w-72 bg-white text-slate-800 border border-slate-200 rounded-xl shadow-[0_12px_32px_-8px_rgba(15,37,64,0.35)] p-1.5 z-[1200] animate-in fade-in slide-in-from-top-1 duration-150"
               >
+                {onOpenBorneFinder && (
+                  <button role="menuitem" onClick={runAndClose(onOpenBorneFinder)} className={MENU_ITEM}>
+                    <Target className={MENU_ICON} />
+                    <span>Retrouver les bornes sur le terrain (GPS)</span>
+                  </button>
+                )}
                 {onOpenGuide && (
                   <button role="menuitem" onClick={runAndClose(onOpenGuide)} className={MENU_ITEM}>
                     <BookOpen className={MENU_ICON} />

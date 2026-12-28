@@ -14,6 +14,14 @@
     "productivity",
     "utilities"
   ],
+  "shortcuts": [
+    {
+      "name": "Retrouver les bornes",
+      "short_name": "Bornes",
+      "description": "Guidage GPS jusqu'aux bornes d'une parcelle",
+      "url": "./?bornes"
+    }
+  ],
   "icons": [
     {
       "src": "./pwa-192x192.png",
