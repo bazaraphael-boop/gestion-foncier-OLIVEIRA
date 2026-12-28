@@ -35,7 +35,7 @@ const unrotate = ([x, y], c, s) => [x * c - y * s, x * s + y * c]; // by +angle
 // One grid: pairs of rows separated by a road (period P), each row with its own lot depth d and
 // frontage f (a 20 × 30 m lot can face the road by its 20 m or by its 30 m side), and a cross road
 // after each block of lots. r: area in the rotated frame.
-function layout(r, box, { roadW, perBlock, edgeAccess, rows }, ox, oy) {
+function layout(r, box, { roadW, perBlock, edgeAccess, rows, avenueW = 0, crossAvenue = false }, ox, oy) {
   const [minX, maxX, minY, maxY] = box;
   const P = roadW + rows[0].d + rows[1].d;
   const fmax = Math.max(rows[0].f, rows[1].f);
@@ -44,10 +44,20 @@ function layout(r, box, { roadW, perBlock, edgeAccess, rows }, ox, oy) {
   const x0 = minX - ox;
   const y0 = minY - oy;
   const e = 0.01;
-  for (let k = 0; y0 + k * P < maxY; k++) {
+  // Road hierarchy: the middle long road is the main avenue (wider), and on large areas the middle
+  // cross road is a second avenue; the other roads are streets. Everything past an avenue shifts by the
+  // extra width.
+  const ex = roadW > 0 && avenueW > roadW ? avenueW - roadW : 0;
+  const kA = ex ? Math.max(0, Math.round((maxY - y0) / P / 2)) : -1;
+  const jA = ex && crossAvenue ? Math.round((maxX - x0) / Q / 2) - 1 : -1;
+  const stripY = (k) => y0 + k * P + (kA >= 0 && k > kA ? ex : 0);
+  const stripW = (k) => (k === kA ? roadW + ex : roadW);
+  const blockX = (j) => x0 + j * Q + (jA >= 0 && j > jA ? ex : 0);
+  const crossW = (j) => (j === jA ? roadW + ex : roadW);
+  for (let k = 0; stripY(k) < maxY; k++) {
     for (let row = 0; row < 2; row++) {
       const { d, f } = rows[row];
-      const ya = y0 + k * P + roadW + (row === 1 ? rows[0].d : 0);
+      const ya = stripY(k) + stripW(k) + (row === 1 ? rows[0].d : 0);
       const yb = ya + d;
       if (yb < minY || ya > maxY) continue;
       const perRow = Math.max(1, Math.floor((perBlock * fmax + 1e-9) / f));
@@ -56,9 +66,9 @@ function layout(r, box, { roadW, perBlock, edgeAccess, rows }, ox, oy) {
       let bestRow = [];
       shifts.forEach((shift) => {
       const rowLots = [];
-      for (let j = 0; x0 - shift + j * Q < maxX; j++) {
+      for (let j = 0; blockX(j) - shift < maxX; j++) {
         for (let i = 0; i < perRow; i++) {
-          const xa = x0 - shift + j * Q + i * f;
+          const xa = blockX(j) - shift + i * f;
           const xb = xa + f;
           if (xb < minX || xa > maxX) continue;
           // Whole lot inside: corners and edge midpoints (probed 1 cm inside), no corner of the area inside it
@@ -91,15 +101,17 @@ function layout(r, box, { roadW, perBlock, edgeAccess, rows }, ox, oy) {
       lots.push(...bestRow);
     }
   }
-  return { lots, P, Q, fmax, x0, y0 };
+  return { lots, P, Q, fmax, x0, y0, stripY, stripW, blockX, crossW, kA, jA };
 }
 
 /**
  * @param {Array<[number, number]>} points  area corners as [lat, lng]
- * @param {{ lotW: number, lotL: number, roadW: number, perBlock: number, edgeAccess?: boolean }} opts
+ * @param {{ lotW: number, lotL: number, roadW: number, perBlock: number, edgeAccess?: boolean, avenueW?: number }} opts
  *   edgeAccess: the limit of the area runs along an existing road, so lots may open onto it
+ *   avenueW: width of the main avenue (the middle long road; plus the middle cross road over 5 ha)
  * @returns {{ lots: Array<Array<[number, number]>>, roads: object|null, stats: object } | null}
- *   lots: closed rings as [lng, lat]; roads: GeoJSON (Multi)Polygon feature clipped to the area
+ *   lots: closed rings as [lng, lat]; roads: GeoJSON (Multi)Polygon feature clipped to the area (avenues
+ *   included); avenues: the avenues alone, or null
  */
 export function autoSubdivide(points, opts) {
   const lotW = Number(opts.lotW);
@@ -107,6 +119,8 @@ export function autoSubdivide(points, opts) {
   const roadW0 = Math.max(0, Number(opts.roadW) || 0);
   const perBlock = Math.max(1, Math.round(Number(opts.perBlock) || 1));
   const edgeAccess = !!opts.edgeAccess;
+  // Main avenue width (0: streets only); it must be wider than the streets to count
+  const avenueW = Math.max(0, Number(opts.avenueW) || 0);
   if (!(lotW > 0 && lotL > 0) || !points || points.length < 3) return null;
 
   const xy = points.map(toXY);
@@ -138,7 +152,10 @@ export function autoSubdivide(points, opts) {
   areaApprox = Math.abs(areaApprox) / 2;
   const pairs = lotW === lotL ? [[A, A]] : areaApprox > 200000 ? [[A, A], [B, B]] : [[A, A], [B, B], [A, B], [B, A]];
   // Without any inner road, when the limits run along existing roads and every lot can open onto them
-  const roadOptions = edgeAccess && roadW0 > 0 && areaApprox <= 200000 ? [roadW0, 0] : [roadW0];
+  // (not when an avenue is asked for: the plan then keeps its avenue and streets)
+  const roadOptions = edgeAccess && roadW0 > 0 && !(avenueW > roadW0) && areaApprox <= 200000 ? [roadW0, 0] : [roadW0];
+  // A second, cross avenue only on large areas (over 5 ha)
+  const crossAvenue = areaApprox > 50000;
 
   const steps = 6;
   let winner = null;
@@ -151,7 +168,7 @@ export function autoSubdivide(points, opts) {
     const box = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
     roadOptions.forEach((roadW) =>
       pairs.forEach((rows) => {
-        const cfg = { roadW, perBlock, edgeAccess, rows };
+        const cfg = { roadW, perBlock, edgeAccess, rows, avenueW, crossAvenue };
         const P = roadW + rows[0].d + rows[1].d;
         const fmax = Math.max(rows[0].f, rows[1].f);
         const Q = perBlock * fmax + roadW;
@@ -174,9 +191,9 @@ export function autoSubdivide(points, opts) {
       })
     );
   });
-  if (!winner || winner.lots.length === 0) return { lots: [], roads: null, stats: { lots: 0, lotAreaM2: lotW * lotL, roadAreaM2: 0, leftoverM2: 0 } };
+  if (!winner || winner.lots.length === 0) return { lots: [], greens: [], roads: null, avenues: null, stats: { lots: 0, lotAreaM2: lotW * lotL, roadAreaM2: 0, leftoverM2: 0 } };
 
-  const { c, s, x0, y0, P, Q, fmax, roadW } = winner;
+  const { c, s, fmax, roadW, stripY, stripW, blockX, crossW, kA, jA } = winner;
   const back = (p) => {
     const [x, y] = unrotate(p, c, s);
     return toLngLat([x + cx, y + cy]);
@@ -186,13 +203,40 @@ export function autoSubdivide(points, opts) {
     return [...r, r[0]];
   };
 
+  // Green spaces and public facilities: to reach the share of open space asked for (roads, green
+  // spaces, facilities), the lots closest to the centre of the plan, along the avenue, become a public
+  // square. One block of green in the heart of the plan rather than scattered gaps.
+  const areaFeature = turf.polygon([[...points.map(([lat, lng]) => [lng, lat]), [points[0][1], points[0][0]]]]);
+  const totalM2 = turf.area(areaFeature);
+  const openTarget = Math.min(60, Math.max(0, Number(opts.openPct) || 0)) / 100;
+  const greenLots = [];
+  if (openTarget > 0 && winner.lots.length > 1) {
+    const lotM2 = lotW * lotL;
+    const missing = openTarget * totalM2 - (totalM2 - winner.lots.length * lotM2);
+    const n = Math.min(winner.lots.length - 1, Math.max(0, Math.ceil(missing / lotM2)));
+    if (n > 0) {
+      // Centre: the middle of the avenue (else of the lots); the square stretches along the avenue,
+      // on both of its sides
+      const mx = winner.lots.reduce((a, l) => a + (l.xa + l.xb) / 2, 0) / winner.lots.length;
+      const my =
+        winner.kA >= 0
+          ? winner.stripY(winner.kA) + winner.stripW(winner.kA) / 2
+          : winner.lots.reduce((a, l) => a + (l.ya + l.yb) / 2, 0) / winner.lots.length;
+      const dist = (l) => Math.hypot((l.xa + l.xb) / 2 - mx, 2 * ((l.ya + l.yb) / 2 - my));
+      const byCentre = [...winner.lots].sort((a, b) => dist(a) - dist(b));
+      greenLots.push(...byCentre.slice(0, n));
+    }
+  }
+  const greenSet = new Set(greenLots);
+
   // Lots in reading order: road strip by road strip, then along the road
-  const sorted = [...winner.lots].sort((a, b) => a.k - b.k || a.row - b.row || a.j - b.j || a.i - b.i);
+  const sorted = [...winner.lots].filter((l) => !greenSet.has(l)).sort((a, b) => a.k - b.k || a.row - b.row || a.j - b.j || a.i - b.i);
   const lots = sorted.map((l) => rect(l.xa, l.xb, l.ya, l.yb));
 
   // Roads only where they serve lots: each long road spans the lots on its two sides,
   // each cross road the lots of the two blocks it separates
   const strips = [];
+  const avenueStrips = [];
   const byStrip = new Map();
   winner.lots.forEach((l) => {
     // the road below row 0 of period k, and the road above row 1 (= below row 0 of period k + 1)
@@ -202,8 +246,10 @@ export function autoSubdivide(points, opts) {
   });
   if (roadW > 0) {
     byStrip.forEach(([xa, xb], k) => {
-      const ya = y0 + k * P;
-      strips.push(rect(xa - roadW, xb + roadW, ya, ya + roadW));
+      const ya = stripY(k);
+      const ring = rect(xa - roadW, xb + roadW, ya, ya + stripW(k));
+      strips.push(ring);
+      if (k === kA) avenueStrips.push(ring);
     });
   }
   const byBlock = new Map();
@@ -214,32 +260,42 @@ export function autoSubdivide(points, opts) {
     const both = [...left, ...right];
     const ya = Math.min(...both.map((l) => l.ya));
     const yb = Math.max(...both.map((l) => l.yb));
-    const xa = x0 + j * Q + perBlock * fmax;
-    strips.push(rect(xa, xa + roadW, ya - roadW, yb + roadW));
+    const xa = blockX(j) + perBlock * fmax;
+    const ring = rect(xa, xa + crossW(j), ya - roadW, yb + roadW);
+    strips.push(ring);
+    if (j === jA) avenueStrips.push(ring);
   });
 
-  const area = turf.polygon([[...points.map(([lat, lng]) => [lng, lat]), [points[0][1], points[0][0]]]]);
-  let roads = null;
-  try {
-    const clipped = strips
-      .map((r) => turf.intersect(turf.featureCollection([turf.polygon([r]), area])))
-      .filter(Boolean);
-    roads = clipped.length > 1 ? turf.union(turf.featureCollection(clipped)) : clipped[0] || null;
-  } catch {
-    roads = null;
-  }
+  const area = areaFeature;
+  const clipUnion = (rings) => {
+    try {
+      const clipped = rings.map((r) => turf.intersect(turf.featureCollection([turf.polygon([r]), area]))).filter(Boolean);
+      return clipped.length > 1 ? turf.union(turf.featureCollection(clipped)) : clipped[0] || null;
+    } catch {
+      return null;
+    }
+  };
+  const roads = clipUnion(strips);
+  const avenues = avenueStrips.length ? clipUnion(avenueStrips) : null;
 
   const areaM2 = turf.area(area);
   const lotAreaM2 = lotW * lotL;
   const roadAreaM2 = roads ? turf.area(roads) : 0;
+  const avenueAreaM2 = avenues ? turf.area(avenues) : 0;
+  const greens = greenLots.map((l) => rect(l.xa, l.xb, l.ya, l.yb));
   return {
     lots,
+    greens,
     roads,
+    avenues,
     stats: {
       lots: lots.length,
       lotAreaM2,
       roadAreaM2,
       roadPct: areaM2 > 0 ? (roadAreaM2 / areaM2) * 100 : 0,
+      avenueAreaM2,
+      greenAreaM2: greens.length * lotW * lotL,
+      streetAreaM2: Math.max(0, roadAreaM2 - avenueAreaM2),
       leftoverM2: Math.max(0, areaM2 - lots.length * lotAreaM2 - roadAreaM2)
     }
   };

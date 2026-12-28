@@ -8,6 +8,7 @@ import { useMeasureResults } from '../hooks/useMeasure';
 import { logActivity } from '../services/auditService';
 import OfficialHeaderBanner from './OfficialHeaderBanner';
 import { SituationPlan, BornagePlan, SatelliteFigure } from './ParcelPlans';
+import UrbanNorms from './UrbanNorms';
 import { buildMeasurePdf, computeFingerprint, svgToPng } from '../utils/officialPdf';
 
 // "Latte" measuring tool: the surveyor taps points on the map, gets side lengths, perimeter
@@ -61,6 +62,27 @@ function SubdivisionPreview({ subdivision }) {
           positions={roadPositions(subdivision.roads.geometry)}
           interactive={false}
           pathOptions={{ color: '#e2e8f0', weight: 1, fillColor: '#94a3b8', fillOpacity: 0.75 }}
+        />
+      )}
+      {(subdivision.greens || []).map((ring, i) => (
+        <Polygon
+          key={`g${i}`}
+          positions={toLatLngRing(ring)}
+          interactive={false}
+          pathOptions={{ color: '#15803d', weight: 1, fillColor: '#15803d', fillOpacity: 0.7 }}
+        >
+          {i === 0 && (
+            <Tooltip permanent direction="center" className="zone-name-label" opacity={0.85}>
+              Espace vert
+            </Tooltip>
+          )}
+        </Polygon>
+      ))}
+      {subdivision.avenues && (
+        <Polygon
+          positions={roadPositions(subdivision.avenues.geometry)}
+          interactive={false}
+          pathOptions={{ color: '#f8fafc', weight: 1.5, dashArray: '6 4', fillColor: '#475569', fillOpacity: 0.85 }}
         />
       )}
       {subdivision.lots.map((ring, i) => (
@@ -266,12 +288,17 @@ export function MeasurePanel({ points, settings, onSettingsChange, onUndo, onCle
               <section className="pt-3 border-t border-slate-100 space-y-2.5">
                 <h3 className="text-[13px] font-semibold text-slate-900">Lotissement automatique</h3>
                 <p className="text-[11.5px] text-slate-500">
-                  Lots de {nf(Number(settings.lotWidthM) || 0)} × {nf(Number(settings.lotLengthM) || 0)} m, deux rangées dos à dos entre deux voies : chaque lot donne sur une voie.
+                  Lots de {nf(Number(settings.lotWidthM) || 0)} × {nf(Number(settings.lotLengthM) || 0)} m, deux rangées dos à dos entre deux voies : chaque lot donne sur une rue ou sur l’avenue. L’avenue principale passe au milieu (et une avenue transversale au-delà de 5 ha).
                 </p>
                 <div className="grid grid-cols-2 gap-2">
-                  <NumberField label="Largeur des voies" suffix="m" value={settings.roadWidthM ?? 8} onChange={set('roadWidthM')} />
+                  <NumberField label="Avenue principale (0 : aucune)" suffix="m" value={settings.avenueWidthM ?? 15} onChange={set('avenueWidthM')} />
+                  <NumberField label="Largeur des rues" suffix="m" value={settings.roadWidthM ?? 8} onChange={set('roadWidthM')} />
                   <NumberField label="Lots entre 2 voies transversales" value={settings.lotsPerBlock ?? 10} onChange={set('lotsPerBlock')} min={1} />
                 </div>
+                <label className="flex items-start gap-2 text-[12px] text-slate-700 cursor-pointer">
+                  <input type="checkbox" checked={settings.reserveGreen !== false} onChange={(e) => set('reserveGreen')(e.target.checked)} className="w-4 h-4 mt-0.5" />
+                  <span>Réserver un espace vert au centre pour avoir 30 % d’espaces libres (voirie, verdure, équipements)</span>
+                </label>
                 <label className="flex items-start gap-2 text-[12px] text-slate-700 cursor-pointer">
                   <input type="checkbox" checked={!!settings.edgeAccess} onChange={(e) => set('edgeAccess')(e.target.checked)} className="w-4 h-4 mt-0.5" />
                   <span>Les bords de la zone longent déjà une route : les lots du bord peuvent donner dessus</span>
@@ -290,8 +317,10 @@ export function MeasurePanel({ points, settings, onSettingsChange, onUndo, onCle
                       <span className="text-[13px] text-emerald-900">Lots tracés</span>
                       <span className="text-[22px] font-semibold text-emerald-900 tabular-nums leading-none">{nf(subdivision.stats.lots)}</span>
                     </div>
-                    <ResultRow label="Voirie" value={`${formatArea(subdivision.stats.roadAreaM2).m2} (${nf(subdivision.stats.roadPct, 1)} %)`} />
-                    <ResultRow label="Reste non loti (bords, angles)" value={formatArea(subdivision.stats.leftoverM2).m2} />
+                    {subdivision.stats.avenueAreaM2 > 0 && <ResultRow label="Avenue" value={formatArea(subdivision.stats.avenueAreaM2).m2} />}
+                    <ResultRow label={subdivision.stats.avenueAreaM2 > 0 ? 'Rues' : 'Voirie'} value={formatArea(subdivision.stats.streetAreaM2 ?? subdivision.stats.roadAreaM2).m2} />
+                    <ResultRow label="Espaces verts et équipements (reste)" value={formatArea(subdivision.stats.leftoverM2).m2} />
+                    <UrbanNorms stats={subdivision.stats} roadW={Number(settings.roadWidthM ?? 8)} avenueW={Number(settings.avenueWidthM ?? 15)} lotM2={(Number(settings.lotWidthM) || 0) * (Number(settings.lotLengthM) || 0)} />
                     {subdivision.stats.lots === 0 && (
                       <p className="text-[12px] text-rose-700">Aucun lot entier ne tient dans la zone : réduisez la taille des lots ou des voies.</p>
                     )}
