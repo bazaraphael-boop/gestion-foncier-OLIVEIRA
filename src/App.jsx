@@ -165,6 +165,7 @@ export default function App() {
   const [portalAdminTab, setPortalAdminTab] = useState('link');
   const [drawingForOccupied, setDrawingForOccupied] = useState(false); // trace started from "Portail client → Zones occupées"
   const [occupiedDraftPoints, setOccupiedDraftPoints] = useState(null); // [[lat, lng]] of that trace
+  const [portalEditZoneId, setPortalEditZoneId] = useState(null); // portal zone whose outline is being retraced
   const [zoneDraftPoints, setZoneDraftPoints] = useState(null); // [[lat, lng]] traced on the map for a new zone
   const [isGeoJsonImporterOpen, setIsGeoJsonImporterOpen] = useState(false);
   const [isSupabaseModalOpen, setIsSupabaseModalOpen] = useState(false);
@@ -1473,12 +1474,20 @@ La modification reste visible sur cet appareil mais n'est pas partagée.`);
               onClose={() => {
                 setIsPortalAdminOpen(false);
                 setOccupiedDraftPoints(null);
+                setPortalEditZoneId(null);
                 setPortalAdminTab('link');
                 refreshPortalOccupied();
               }}
               initialTab={portalAdminTab}
               occupiedDraftPoints={occupiedDraftPoints}
-              onStartOccupiedDrawing={() => {
+              editingZoneId={portalEditZoneId}
+              onOccupiedDraftUsed={() => {
+                // The trace was saved: the form goes back to a new, empty zone
+                setOccupiedDraftPoints(null);
+                setPortalEditZoneId(null);
+              }}
+              onStartOccupiedDrawing={(zoneId) => {
+                setPortalEditZoneId(zoneId || null);
                 setIsPortalAdminOpen(false);
                 setOccupiedDraftPoints(null);
                 setDrawingForZone(false);
