@@ -167,7 +167,7 @@ function InstallCard() {
   return (
     <div className="mx-4 mb-3 rounded-xl bg-emerald-600/15 border border-emerald-500/40 p-3.5">
       <div className="flex items-start gap-3">
-        <img src="./pwa-192x192.png" alt="" className="w-11 h-11 rounded-xl flex-shrink-0" />
+        <img src="./bornes-192x192.png" alt="" className="w-11 h-11 rounded-xl flex-shrink-0" />
         <div className="flex-1 min-w-0">
           <div className="font-bold text-[14px]">Installer l’app « Bornes »</div>
           <div className="text-[12.5px] text-slate-300">Une icône sur l’écran d’accueil, qui s’ouvre directement ici, en plein écran, même sans réseau.</div>

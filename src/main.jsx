@@ -34,8 +34,13 @@ const params = new URLSearchParams(window.location.search);
 const isVerifyPage = params.has('verifier');
 // Bornes tool (…/?bornes): its own installable app (home-screen icon « Bornes », opens on the parcel search)
 if (params.has('bornes')) {
+  // Own name and icon, read by Android (manifest) and by the iPhone (apple-touch-icon, app title)
   document.querySelector('link[rel="manifest"]')?.setAttribute('href', './manifest-bornes.webmanifest');
-  const title = document.createElement('meta');
+  document.querySelectorAll('link[rel="apple-touch-icon"]').forEach((l) => l.setAttribute('href', './bornes-apple-touch-icon.png'));
+  document.querySelectorAll('link[rel="icon"]').forEach((l) => l.setAttribute('href', './bornes-192x192.png'));
+  document.querySelector('meta[name="application-name"]')?.setAttribute('content', 'Bornes');
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', '#055f3a');
+  const title = document.querySelector('meta[name="apple-mobile-web-app-title"]') || document.createElement('meta');
   title.name = 'apple-mobile-web-app-title';
   title.content = 'Bornes';
   document.head.appendChild(title);
