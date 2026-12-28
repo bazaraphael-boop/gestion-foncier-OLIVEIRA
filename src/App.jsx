@@ -28,7 +28,7 @@ const AuditLogModal = lazy(() => import('./components/AuditLogModal'));
 
 import { DEFAULT_KML_DATA } from './data/defaultConcession';
 import { parseKMLToGeoJSON, extractMainConcessionPolygon } from './utils/kmlParser';
-import { calculateArea, exportParcelsToGeoJSON } from './utils/geoUtils';
+import { calculateArea, exportParcelsToGeoJSON, getNextRmbLotNumber } from './utils/geoUtils';
 import { Layers3, Globe, MapPin, Pencil, Navigation, Crosshair } from 'lucide-react';
 
 import {
@@ -720,7 +720,7 @@ La modification reste visible sur cet appareil mais n'est pas partagée.`);
   };
 
   // Bulk add parcels imported from KML or GeoJSON (Admin only)
-  const handleAddParcelsFromExternal = (newParcelsList) => {
+  const handleAddParcelsFromExternal = (newParcelsList, source = null) => {
     if (isClientRole) return;
     setIsetechParcels((prev) => [...newParcelsList, ...prev]);
     setGlobalParcels((prev) => [...newParcelsList, ...prev]);
@@ -735,11 +735,46 @@ La modification reste visible sur cet appareil mais n'est pas partagée.`);
       role: isArpenteur ? 'arpenteur' : 'admin',
       actor: isArpenteur ? 'Arpenteur Géomètre' : 'Administrateur',
       action: 'PARCEL_IMPORT',
-      actionLabel: `Import externe de ${newParcelsList.length} parcelle(s)`,
+      actionLabel: source ? `${source} : ${newParcelsList.length} parcelle(s)` : `Import externe de ${newParcelsList.length} parcelle(s)`,
       target: `${newParcelsList.length} lots`,
-      details: 'Lots importés depuis fichier GeoJSON/KML',
+      details: source ? `${source} (${newParcelsList[0]?.properties?.lotNumber} à ${newParcelsList[newParcelsList.length - 1]?.properties?.lotNumber})` : 'Lots importés depuis fichier GeoJSON/KML',
       severity: 'info'
     });
+  };
+
+  // Automatic lotissement (Mesure & quota): one parcel per lot, numbered after the existing RMB lots.
+  // Returns true when the parcels were created.
+  const handleCreateLotsFromSubdivision = (rings, { lotW, lotL }) => {
+    if (!isAdmin || !rings?.length) return false;
+    if (!window.confirm(`Créer ${rings.length} parcelle(s) de ${lotW} × ${lotL} m dans le registre, au statut « Disponible » ?`)) return false;
+    const existing = [...(globalParcels || []), ...(isetechParcels || [])];
+    const now = Date.now();
+    const today = new Date().toISOString().split('T')[0];
+    const numbered = [...existing];
+    const created = rings.map((ring, i) => {
+      const lotNumber = getNextRmbLotNumber(numbered);
+      numbered.push({ properties: { lotNumber } });
+      const geometry = { type: 'Polygon', coordinates: [ring] };
+      const area = calculateArea(geometry);
+      return {
+        type: 'Feature',
+        id: `parcelle_${now}_${i + 1}`,
+        properties: {
+          lotNumber,
+          status: 'disponible',
+          occupantName: '',
+          notes: `Lotissement automatique : lot ${i + 1}/${rings.length} (${lotW} × ${lotL} m)`,
+          createdAt: today,
+          areaSqM: area.sqMeters,
+          areaHa: area.hectares,
+          formattedSqM: area.formattedSqM,
+          formattedHa: area.formattedHa
+        },
+        geometry
+      };
+    });
+    handleAddParcelsFromExternal(created, 'Lotissement automatique');
+    return true;
   };
 
   // Update existing parcel (Admin, or Arpenteur for attributes only: bornes are Admin only)
@@ -1164,6 +1199,7 @@ La modification reste visible sur cet appareil mais n'est pas partagée.`);
             onSelectParcel={(p) => setSelectedParcel(p)}
             onUpdateParcel={handleUpdateParcel}
             onOpenCreateFormWithPoints={handleOpenCreateFormWithPoints}
+            onCreateLotsFromSubdivision={isAdmin ? handleCreateLotsFromSubdivision : undefined}
             activeView={activeView}
             onExploreSubZone={handleExploreSubZone}
             onReturnToGlobal={handleReturnToGlobal}

@@ -7,6 +7,7 @@ import { COASTAL_ZONES, SEPARATION_LINES, getOceanZoneInfo } from '../utils/coas
 import { PORTAL_STATUS } from '../utils/portalPricing';
 import BorneMoveConfirmModal from './BorneMoveConfirmModal';
 import { MeasureLayer, MeasurePanel, MeasureSheet } from './MeasureTool';
+import { autoSubdivide } from '../utils/autoSubdivide';
 import { useMeasureSettings } from '../hooks/useMeasure';
 import { LiveSurveyorsLayer, LiveSurveyorsPanel } from './LiveSurveyors';
 import { countCachedTiles, clearCachedTiles, useOnlineStatus } from '../utils/offlineTiles';
@@ -562,6 +563,7 @@ export default function MapView({
   selectedParcelIds = [],
   onSelectParcel,
   onOpenCreateFormWithPoints,
+  onCreateLotsFromSubdivision,
   activeView = 'global',
   onExploreSubZone,
   onReturnToGlobal,
@@ -603,8 +605,15 @@ export default function MapView({
   // "Latte" measuring tool (Admin & Arpenteur)
   const [isMeasuring, setIsMeasuring] = useState(false);
   const [measurePoints, setMeasurePoints] = useState([]);
+  // Automatic lotissement of the measured area: preview until the admin creates the parcels
+  const [subdivision, setSubdivision] = useState(null);
+  const [isSubdividing, setIsSubdividing] = useState(false);
   const [showMeasureSheet, setShowMeasureSheet] = useState(false);
   const [measureSettings, setMeasureSettings] = useMeasureSettings();
+  // The preview no longer matches once the area or the sizes change: it is cleared
+  useEffect(() => {
+    setSubdivision(null);
+  }, [measurePoints, measureSettings.lotWidthM, measureSettings.lotLengthM, measureSettings.roadWidthM, measureSettings.lotsPerBlock, measureSettings.edgeAccess]);
   const toolbarRef = useRef(null);
   const [showConcession, setShowConcession] = useState(true);
   const [showConcessionBornes, setShowConcessionBornes] = useState(false);
@@ -2299,7 +2308,7 @@ export default function MapView({
           );
         })}
 
-        {isMeasuring && <MeasureLayer points={measurePoints} onChange={setMeasurePoints} />}
+        {isMeasuring && <MeasureLayer points={measurePoints} onChange={setMeasurePoints} subdivision={subdivision} />}
 
         {/* Bornes of the selected parcel (draggable by Admin only) */}
         {!isDrawing && !isEditingConcession && !isMeasuring && displayedParcelBornes.map((pt, i) => (
@@ -2461,6 +2470,40 @@ export default function MapView({
           onPrint={() => setShowMeasureSheet(true)}
           onCreateParcel={handleMeasureToParcel}
           canCreateParcel={!!onOpenCreateFormWithPoints}
+          subdivision={subdivision}
+          isSubdividing={isSubdividing}
+          onSubdivide={() => {
+            setIsSubdividing(true);
+            // Next frame, so the spinner shows on large areas
+            setTimeout(() => {
+              setSubdivision(
+                autoSubdivide(measurePoints, {
+                  lotW: measureSettings.lotWidthM,
+                  lotL: measureSettings.lotLengthM,
+                  roadW: measureSettings.roadWidthM ?? 8,
+                  perBlock: measureSettings.lotsPerBlock ?? 10,
+                  edgeAccess: !!measureSettings.edgeAccess
+                })
+              );
+              setIsSubdividing(false);
+            }, 30);
+          }}
+          onClearSubdivision={() => setSubdivision(null)}
+          onCreateLots={
+            isAdmin && onCreateLotsFromSubdivision
+              ? () => {
+                  const ok = onCreateLotsFromSubdivision(subdivision.lots, {
+                    lotW: Number(measureSettings.lotWidthM),
+                    lotL: Number(measureSettings.lotLengthM)
+                  });
+                  if (ok) {
+                    setSubdivision(null);
+                    setMeasurePoints([]);
+                    setIsMeasuring(false);
+                  }
+                }
+              : undefined
+          }
         />
       )}
 

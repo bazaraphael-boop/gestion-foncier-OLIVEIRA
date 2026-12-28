@@ -4,7 +4,7 @@ import { measurePoints, computeLotQuota } from '../utils/geoUtils';
 // Settings and results of the "latte" measuring tool (see components/MeasureTool.jsx)
 
 const SETTINGS_KEY = 'geocadastre_measure_settings_v1';
-const DEFAULT_SETTINGS = { lotWidthM: 20, lotLengthM: 25, reservePct: 20, pricePerM2: 0, currency: 'USD' };
+const DEFAULT_SETTINGS = { lotWidthM: 20, lotLengthM: 25, reservePct: 20, pricePerM2: 0, currency: 'USD', roadWidthM: 8, lotsPerBlock: 10, edgeAccess: false };
 
 function loadSettings() {
   try {
