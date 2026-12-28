@@ -145,7 +145,7 @@ function MapLayers({ data, focusBand, pickedPoint, onPlace, baseLayer = 'satelli
           pathOptions={{ color: '#e9f542', weight: 2.5, fillColor: '#e9f542', fillOpacity: 0.25 }}
         />
       )}
-      {/* Areas of the portal: available (green), reserved (orange), occupied (red) */}
+      {/* Areas of the portal: available (green), reserved (sky blue), occupied (red) */}
       {allPortalAreas(data.settings).map((o) => (
         <Polygon
           key={o.id}
@@ -418,9 +418,9 @@ function EstimateSheet({ estimate, settings, onClose }) {
               </p>
             </div>
           ) : estimate.area?.status === 'reserve' ? (
-            <div className="rounded-xl bg-amber-50 border-2 border-amber-200 p-4">
-              <div className="font-extrabold uppercase text-[16px] text-amber-700">Réservé</div>
-              <p className="text-[13px] text-amber-900 mt-1">
+            <div className="rounded-xl bg-sky-50 border-2 border-sky-200 p-4">
+              <div className="font-extrabold uppercase text-[16px] text-sky-700">Réservé</div>
+              <p className="text-[13px] text-sky-900 mt-1">
                 Ce terrain{estimate.area.name && estimate.area.name !== 'Zone réservée' ? ` (${estimate.area.name})` : ''} est réservé pour le moment. Contactez-nous pour savoir s’il se libère ou pour un terrain voisin.
               </p>
             </div>
