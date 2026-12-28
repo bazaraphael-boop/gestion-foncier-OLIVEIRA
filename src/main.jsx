@@ -32,6 +32,20 @@ if (typeof window !== 'undefined' && 'caches' in window) {
 // QR code of a relevé: public verification page, without sign-in
 const params = new URLSearchParams(window.location.search);
 const isVerifyPage = params.has('verifier');
+// Bornes tool (…/?bornes): its own installable app (home-screen icon « Bornes », opens on the parcel search)
+if (params.has('bornes')) {
+  document.querySelector('link[rel="manifest"]')?.setAttribute('href', './manifest-bornes.webmanifest');
+  const title = document.createElement('meta');
+  title.name = 'apple-mobile-web-app-title';
+  title.content = 'Bornes';
+  document.head.appendChild(title);
+  document.title = 'Bornes | Concession d’Oliveira';
+}
+// Android: the install offer is kept so the tool can show its own « Installer » button
+window.addEventListener('beforeinstallprompt', (e) => {
+  window.__installPrompt = e;
+});
+
 // Client portal: public, without an account (…/?portail)
 const isPortalPage = params.has('portail');
 const PortalPage = lazy(() => import('./components/PortalPage.jsx'));

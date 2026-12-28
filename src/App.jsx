@@ -1507,7 +1507,8 @@ La modification reste visible sur cet appareil mais n'est pas partagée.`);
       )}
 
       {/* PWA Mobile Add to Home Screen Prompt */}
-      <PwaInstallPrompt />
+      {/* The bornes tool offers its own install (separate « Bornes » app) */}
+      {!new URLSearchParams(window.location.search).has('bornes') && <PwaInstallPrompt />}
     </div>
   );
 }
