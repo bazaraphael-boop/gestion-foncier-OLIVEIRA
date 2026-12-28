@@ -611,8 +611,11 @@ export default function PortalPage() {
   const settings = data?.settings;
 
   return (
-    <div className="fixed inset-0 overflow-y-auto overscroll-contain font-sans text-slate-900">
+    <>
+      {/* Outside the scrolling page: a fixed layer inside it would swallow the mouse wheel on the
+          sides of a wide screen, where only the background shows */}
       <BackgroundSlideshow />
+      <div className="fixed inset-0 z-10 overflow-y-auto overscroll-contain font-sans text-slate-900">
       {/* Banner */}
       <header className="relative z-10 text-white pt-[env(safe-area-inset-top)] [text-shadow:0_2px_12px_rgba(0,0,0,0.45)]">
         <div className="relative max-w-3xl mx-auto px-5 pt-8 pb-28 sm:pt-12 sm:pb-32 flex items-start gap-4">
@@ -750,5 +753,6 @@ export default function PortalPage() {
       {estimate && <EstimateSheet estimate={estimate} settings={settings} onClose={() => setEstimate(null)} />}
       {place && <PlaceSheet place={place} settings={settings} onClose={() => setPlace(null)} />}
     </div>
+    </>
   );
 }
