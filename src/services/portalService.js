@@ -216,26 +216,20 @@ export async function fetchPortalOccupied() {
   return mergeSettings(data?.data).occupied;
 }
 
-const roundRing = (geometry) => ({
-  type: 'Polygon',
-  coordinates: geometry.coordinates.map((ring) => ring.map(([lng, lat]) => [Math.round(lng * 1e7) / 1e7, Math.round(lat * 1e7) / 1e7]))
-});
-
 /**
- * Keeps the portal's list of occupied parcels equal to the registry (parcels marked « Occupé »):
- * geometry only, never the owner or the lot number. Writes only when something changed.
+ * Removes from the public portal data every registry parcel (clients' parcels must never be shown):
+ * the automatic list of the first version and the parcels imported by hand. Writes only when needed.
  */
-export async function syncOccupiedParcels(parcels) {
+export async function removeRegistryParcelsFromPortal() {
   const client = getSupabaseInstance();
   if (!client) return;
-  const list = parcels
-    .filter((p) => p?.properties?.status === 'occupe' && p.geometry?.type === 'Polygon')
-    .map((p) => ({ id: String(p.id), geometry: roundRing(p.geometry) }))
-    .sort((a, b) => a.id.localeCompare(b.id));
   const { data, error } = await client.from('portal_settings').select('data').eq('id', 1).maybeSingle();
-  if (error) return;
-  if (JSON.stringify(data?.data?.occupiedParcels || []) === JSON.stringify(list)) return;
-  await savePortalSettings({ occupiedParcels: list });
+  if (error || !data?.data) return;
+  const drawn = Array.isArray(data.data.occupied) ? data.data.occupied : [];
+  const kept = drawn.filter((o) => !o?.sourceId);
+  const hasParcels = Array.isArray(data.data.occupiedParcels) && data.data.occupiedParcels.length > 0;
+  if (!hasParcels && kept.length === drawn.length) return;
+  await savePortalSettings({ occupied: kept, occupiedParcels: [] });
 }
 
 export function portalLink() {

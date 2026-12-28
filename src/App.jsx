@@ -50,7 +50,7 @@ import { getCurrentSession, onSessionChange, logout, getMfaFactor } from './serv
 import { logActivity, clearLocalAuditLogs } from './services/auditService';
 import { useShareSurveyorPosition, useLiveSurveyors } from './hooks/useSurveyorTracking';
 import { useZones } from './hooks/useZones';
-import { fetchPortalOccupied, syncOccupiedParcels } from './services/portalService';
+import { fetchPortalOccupied, removeRegistryParcelsFromPortal } from './services/portalService';
 import { sanitizeParcels } from './utils/parcelSafety';
 import { useOnlineStatus } from './utils/offlineTiles';
 import { getSurveyorName, saveSurveyorName } from './utils/surveyorDevice';
@@ -412,17 +412,14 @@ export default function App() {
     refreshPortalOccupied();
   }, [refreshPortalOccupied]);
 
-  // Client portal: parcels marked « Occupé » in the registry appear there automatically (outline only).
-  // Written by the admin a few seconds after a change; nothing is sent when the list is unchanged.
+  // Client portal: clients' parcels must never be published. At the admin's sign-in, any registry parcel
+  // still in the public portal data (earlier versions sent them) is removed.
   useEffect(() => {
-    if (!isAdmin) return undefined;
-    const t = setTimeout(() => {
-      syncOccupiedParcels([...(globalParcels || []), ...(isetechParcels || [])]).catch((err) =>
-        console.warn('Portail client : parcelles occupées non synchronisées :', err.message)
-      );
-    }, 3000);
-    return () => clearTimeout(t);
-  }, [isAdmin, globalParcels, isetechParcels]);
+    if (!isAdmin) return;
+    removeRegistryParcelsFromPortal()
+      .then(refreshPortalOccupied)
+      .catch((err) => console.warn('Portail client : nettoyage des parcelles impossible :', err.message));
+  }, [isAdmin, refreshPortalOccupied]);
 
   // Live tracking: the arpenteur's real GPS position is sent while it is on (nothing is shown to him),
   // the admin follows it on the map
@@ -1392,9 +1389,6 @@ La modification reste visible sur cet appareil mais n'est pas partagée.`);
                 setDrawingForOccupied(true);
                 setDrawTrigger((prev) => prev + 1);
               }}
-              registryOccupied={[...(globalParcels || []), ...(isetechParcels || [])]
-                .filter((p) => p?.properties?.status === 'occupe' && p.geometry?.type === 'Polygon')
-                .map((p) => ({ id: p.id, geometry: p.geometry }))}
               defaultPosition={(() => {
                 try {
                   const [lng, lat] = turf.centroid(concessionPolygon).geometry.coordinates;

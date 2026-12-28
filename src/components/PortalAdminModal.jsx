@@ -559,7 +559,7 @@ const closeRing = (ring) => {
   return f[0] === l[0] && f[1] === l[1] ? ring : [...ring, f];
 };
 
-function OccupiedTab({ occupied, draftPoints, onStartDrawing, registryOccupied, onChanged }) {
+function OccupiedTab({ occupied, draftPoints, onStartDrawing, onChanged }) {
   const [status, setStatus] = useState('occupe');
   const [name, setName] = useState('Zone occupée');
   const defaultName = { occupe: 'Zone occupée', reserve: 'Zone réservée', disponible: 'Zone disponible' };
@@ -677,9 +677,8 @@ function OccupiedTab({ occupied, draftPoints, onStartDrawing, registryOccupied, 
       <section className="space-y-2">
         <h3 className="text-[13px] font-semibold text-slate-800">Parcelles du registre</h3>
         <p className="text-[12.5px] text-slate-600">
-          {registryOccupied.length === 0
-            ? 'Aucune parcelle n’est marquée « Occupé » dans le registre.'
-            : `Les ${registryOccupied.length} parcelle(s) marquée(s) « Occupé » dans le registre s’affichent automatiquement en rouge sur le portail. Passez une parcelle en « Occupé » ou en « Libre » dans sa fiche : le portail suit tout seul.`}
+          Les parcelles des clients ne sont jamais montrées sur le portail. Pour signaler un secteur vendu, tracez une zone « Occupé » qui
+          l’englobe.
         </p>
       </section>
 
@@ -734,7 +733,7 @@ const TABS = [
   { id: 'occupied', label: 'Zones du portail', Icon: Ban }
 ];
 
-export default function PortalAdminModal({ isOpen, onClose, defaultPosition, initialTab = 'link', occupiedDraftPoints, onStartOccupiedDrawing, registryOccupied = [] }) {
+export default function PortalAdminModal({ isOpen, onClose, defaultPosition, initialTab = 'link', occupiedDraftPoints, onStartOccupiedDrawing }) {
   const [tab, setTab] = useState(initialTab);
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
@@ -794,10 +793,9 @@ export default function PortalAdminModal({ isOpen, onClose, defaultPosition, ini
           {tab === 'occupied' && data && (
             <OccupiedTab
               key={occupiedDraftPoints ? 'trace' : 'form'}
-              occupied={data.settings.occupied}
+              occupied={data.settings.occupied.filter((o) => !o.sourceId)}
               draftPoints={occupiedDraftPoints}
               onStartDrawing={onStartOccupiedDrawing}
-              registryOccupied={registryOccupied}
               onChanged={load}
             />
           )}
