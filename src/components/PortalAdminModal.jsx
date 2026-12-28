@@ -16,7 +16,7 @@ import {
 import { readPhotoMetadata, getDevicePosition } from '../services/photoService';
 import { PRICE_BANDS, PORTAL_STATUS } from '../utils/portalPricing';
 import { parseDecimal, calculateArea, hasCrossingSides } from '../utils/geoUtils';
-import { parseUtmList, utmToLatLng } from '../utils/utm';
+import { parseUtmList, utmToLatLng, lngLatToCadastreXY } from '../utils/utm';
 
 // Admin only: link of the public client portal, prices per zone, and places shown in photos and videos
 
@@ -559,16 +559,31 @@ const closeRing = (ring) => {
   return f[0] === l[0] && f[1] === l[1] ? ring : [...ring, f];
 };
 
-function OccupiedTab({ occupied, draftPoints, onStartDrawing, onChanged }) {
-  const [status, setStatus] = useState('occupe');
-  const [name, setName] = useState('Zone occupée');
+// Corners of a zone as the Cadastre X,Y list (to the metre), to correct them by hand
+const zoneToUtmText = (geometry) =>
+  geometry.coordinates[0]
+    .slice(0, -1)
+    .map((pt) => {
+      const { xStr, yStr } = lngLatToCadastreXY(pt);
+      return `${xStr},${yStr}`;
+    })
+    .join(': ');
+
+function OccupiedTab({ occupied, draftPoints, editingZoneId, onStartDrawing, onChanged, onDraftUsed }) {
+  // Zone being modified (null: a new zone). A trace made on the map for it comes back as draftPoints.
+  const editingStart = editingZoneId ? occupied.find((o) => o.id === editingZoneId) : null;
+  const [editingId, setEditingId] = useState(editingStart?.id || null);
+  const [utmTouched, setUtmTouched] = useState(false);
+  const [status, setStatus] = useState(editingStart?.status || 'occupe');
+  const [name, setName] = useState(editingStart?.name || 'Zone occupée');
   const defaultName = { occupe: 'Zone occupée', reserve: 'Zone réservée', disponible: 'Zone disponible' };
   const pickStatus = (st) => {
     // The suggested name follows the status while the admin has not typed his own
     if (Object.values(defaultName).includes(name)) setName(defaultName[st]);
     setStatus(st);
   };
-  const [utmText, setUtmText] = useState('');
+  const [utmText, setUtmText] = useState(editingStart && !draftPoints?.length ? zoneToUtmText(editingStart.geometry) : '');
+  const editing = editingId ? occupied.find((o) => o.id === editingId) : null;
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState(null);
   const [confirmDelete, setConfirmDelete] = useState(null);
@@ -576,6 +591,8 @@ function OccupiedTab({ occupied, draftPoints, onStartDrawing, onChanged }) {
   // Ring as [lng, lat]: the trace made on the map, else the pasted Cadastre X,Y list
   const draft = useMemo(() => {
     if (draftPoints?.length) return { ring: draftPoints.map(([lat, lng]) => [lng, lat]), source: 'trace', errors: [] };
+    // Zone being modified, outline untouched: its exact corners (the X,Y text is rounded to the metre)
+    if (editing && !utmTouched) return { ring: editing.geometry.coordinates[0].slice(0, -1), source: 'current', errors: [] };
     const { points, errors } = parseUtmList(utmText);
     return {
       ring: points.map((p) => {
@@ -585,7 +602,7 @@ function OccupiedTab({ occupied, draftPoints, onStartDrawing, onChanged }) {
       source: 'utm',
       errors
     };
-  }, [draftPoints, utmText]);
+  }, [draftPoints, utmText, editing, utmTouched]);
 
   const check = useMemo(() => {
     if (draft.ring.length < 3) return { ok: false };
@@ -609,11 +626,44 @@ function OccupiedTab({ occupied, draftPoints, onStartDrawing, onChanged }) {
     }
   };
 
+  const startEdit = (o) => {
+    setEditingId(o.id);
+    setName(o.name || '');
+    setStatus(PORTAL_STATUS[o.status] ? o.status : 'occupe');
+    setUtmText(zoneToUtmText(o.geometry));
+    setUtmTouched(false);
+    setMessage(null);
+  };
+  const resetForm = () => {
+    setEditingId(null);
+    setName('Zone occupée');
+    setStatus('occupe');
+    setUtmText('');
+    setUtmTouched(false);
+  };
+
+  const saveEdit = async () => {
+    if (!check.ok || !editing) return;
+    const ok = await save(
+      occupied.map((o) => (o.id === editing.id ? { ...o, name: name.trim().slice(0, 60) || defaultName[status], status, geometry: check.geometry } : o))
+    );
+    if (ok) {
+      setMessage({ tone: 'ok', text: `Zone « ${name.trim() || defaultName[status]} » modifiée.` });
+      resetForm();
+      if (draftPoints?.length) onDraftUsed?.();
+    }
+  };
+
   const addDraft = async () => {
+    if (editing) {
+      saveEdit();
+      return;
+    }
     if (!check.ok) return;
     const ok = await save([...occupied, { id: newOccupiedId(), name: name.trim().slice(0, 60) || defaultName[status], status, geometry: check.geometry }]);
     if (ok) {
       setUtmText('');
+      if (draftPoints?.length) onDraftUsed?.();
       setMessage({ tone: 'ok', text: `Zone ajoutée : elle apparaît en ${status === 'disponible' ? 'vert' : status === 'reserve' ? 'bleu ciel' : 'rouge'} sur le portail.` });
     }
   };
@@ -626,12 +676,19 @@ function OccupiedTab({ occupied, draftPoints, onStartDrawing, onChanged }) {
   return (
     <div className="space-y-5">
       <p className="text-[13px] text-slate-600">
-        Ces zones ne servent qu’au portail client. En vert, « Disponible » : le client voit les prix. En orange, « Réservé » et en rouge,
+        Ces zones ne servent qu’au portail client. En vert, « Disponible » : le client voit les prix. En bleu ciel, « Réservé » et en rouge,
         « Déjà occupé » : il voit que le terrain n’est pas libre. Seul le contour est publié : ni propriétaire, ni numéro de lot.
       </p>
 
-      <section className="space-y-2 rounded-lg border border-slate-200 p-3">
-        <h3 className="text-[13px] font-semibold text-slate-800">Nouvelle zone</h3>
+      <section className={`space-y-2 rounded-lg border p-3 ${editing ? 'border-brand-500 ring-2 ring-brand-100' : 'border-slate-200'}`}>
+        <div className="flex items-center gap-2">
+          <h3 className="flex-1 text-[13px] font-semibold text-slate-800">{editing ? `Modifier « ${editing.name} »` : 'Nouvelle zone'}</h3>
+          {editing && (
+            <button type="button" onClick={resetForm} className="h-8 px-2.5 rounded-md border border-slate-300 text-[12px] font-semibold text-slate-700">
+              Annuler
+            </button>
+          )}
+        </div>
         <div className="grid grid-cols-3 gap-1.5" role="radiogroup" aria-label="Statut affiché au client">
           {Object.entries(PORTAL_STATUS).map(([st, meta]) => (
             <button
@@ -652,15 +709,24 @@ function OccupiedTab({ occupied, draftPoints, onStartDrawing, onChanged }) {
           <input value={name} onChange={(e) => setName(e.target.value)} maxLength={60} placeholder="Lotissement vendu, Phase 2…" className={inputClass} />
         </label>
         {draft.source === 'trace' ? (
-          <p className="text-[12.5px] text-slate-700">Tracé sur la carte : {draft.ring.length} points.</p>
+          <p className="text-[12.5px] text-slate-700">{editing ? 'Nouveau contour' : 'Tracé'} sur la carte : {draft.ring.length} points.</p>
         ) : (
           <>
-            <button type="button" onClick={onStartDrawing} className="h-9 px-3.5 rounded-lg bg-brand-700 hover:bg-brand-800 text-white text-[13px] font-semibold flex items-center gap-1.5">
-              <PenTool className="w-4 h-4" /> Tracer sur la carte
+            <button type="button" onClick={() => onStartDrawing(editing?.id || null)} className="h-9 px-3.5 rounded-lg bg-brand-700 hover:bg-brand-800 text-white text-[13px] font-semibold flex items-center gap-1.5">
+              <PenTool className="w-4 h-4" /> {editing ? 'Retracer le contour sur la carte' : 'Tracer sur la carte'}
             </button>
             <label className="block">
-              <span className={labelClass}>ou coller les coordonnées X,Y du Cadastre</span>
-              <textarea value={utmText} onChange={(e) => setUtmText(e.target.value)} rows={2} placeholder="0203417,9346432: 0203434,9346394: 0203453,9346417" className={`${inputClass} h-auto py-2 font-mono`} />
+              <span className={labelClass}>{editing ? 'ou corriger les coordonnées X,Y des coins' : 'ou coller les coordonnées X,Y du Cadastre'}</span>
+              <textarea
+                value={utmText}
+                onChange={(e) => {
+                  setUtmText(e.target.value);
+                  setUtmTouched(true);
+                }}
+                rows={editing ? 3 : 2}
+                placeholder="0203417,9346432: 0203434,9346394: 0203453,9346417"
+                className={`${inputClass} h-auto py-2 font-mono`}
+              />
             </label>
             {draft.errors.map((e, i) => (
               <p key={i} className="text-[11.5px] text-rose-700">• {e}</p>
@@ -670,7 +736,7 @@ function OccupiedTab({ occupied, draftPoints, onStartDrawing, onChanged }) {
         {check.text && <p className="text-[12px] text-rose-700">{check.text}</p>}
         {check.ok && <p className="text-[12px] text-emerald-800">Surface : {check.area.formattedHa} ({check.area.formattedSqM})</p>}
         <button type="button" onClick={addDraft} disabled={!check.ok || busy} className="h-9 px-4 rounded-lg text-white text-[13px] font-semibold flex items-center gap-1.5 disabled:opacity-40" style={{ background: PORTAL_STATUS[status].color }}>
-          {busy && <Loader2 className="w-4 h-4 animate-spin" />} Ajouter la zone « {PORTAL_STATUS[status].label} »
+          {busy && <Loader2 className="w-4 h-4 animate-spin" />} {editing ? 'Enregistrer les modifications' : `Ajouter la zone « ${PORTAL_STATUS[status].label} »`}
         </button>
       </section>
 
@@ -709,6 +775,9 @@ function OccupiedTab({ occupied, draftPoints, onStartDrawing, onChanged }) {
                 </option>
               ))}
             </select>
+            <button type="button" onClick={() => startEdit(o)} aria-label={`Modifier ${o.name}`} title="Modifier le nom, le statut ou le contour" className="w-9 h-9 rounded-md hover:bg-slate-100 flex items-center justify-center text-slate-600 flex-shrink-0">
+              <Pencil className="w-4 h-4" />
+            </button>
             {confirmDelete === o.id ? (
               <div className="flex items-center gap-1.5">
                 <button type="button" onClick={() => remove(o.id)} disabled={busy} className="h-8 px-2.5 rounded-md bg-rose-600 text-white text-[12px] font-semibold">Retirer</button>
@@ -733,7 +802,7 @@ const TABS = [
   { id: 'occupied', label: 'Zones du portail', Icon: Ban }
 ];
 
-export default function PortalAdminModal({ isOpen, onClose, defaultPosition, initialTab = 'link', occupiedDraftPoints, onStartOccupiedDrawing }) {
+export default function PortalAdminModal({ isOpen, onClose, defaultPosition, initialTab = 'link', occupiedDraftPoints, editingZoneId = null, onStartOccupiedDrawing, onOccupiedDraftUsed }) {
   const [tab, setTab] = useState(initialTab);
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
@@ -795,6 +864,8 @@ export default function PortalAdminModal({ isOpen, onClose, defaultPosition, ini
               key={occupiedDraftPoints ? 'trace' : 'form'}
               occupied={data.settings.occupied.filter((o) => !o.sourceId)}
               draftPoints={occupiedDraftPoints}
+              editingZoneId={editingZoneId}
+              onDraftUsed={onOccupiedDraftUsed}
               onStartDrawing={onStartOccupiedDrawing}
               onChanged={load}
             />
