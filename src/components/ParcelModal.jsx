@@ -8,6 +8,8 @@ import { utmToLatLng, parseUtmList, lngLatToCadastreXY, buildSourceCoordinates }
 import OfficialHeaderBanner from './OfficialHeaderBanner';
 import DeleteConfirmModal from './DeleteConfirmModal';
 const MorcellementModal = lazy(() => import('./MorcellementModal'));
+// Optional morcellement: any parcel that can give at least two lots of the legal minimum
+const MIN_LOT_M2 = 300;
 import { SituationPlan, BornagePlan, SatelliteFigure } from './ParcelPlans';
 import { ParcelPhotoGallery } from './ParcelPhotos';
 import { ParcelDocumentList } from './ParcelDocuments';
@@ -1063,11 +1065,11 @@ export default function ParcelModal({ parcel, onClose, onUpdateParcel, onDeleteP
             >
               <Printer className="w-4 h-4 text-slate-500" /> <span className="hidden min-[380px]:inline">Relevé PDF</span>
             </button>
-            {!isArpenteur && onSplitParcel && areaInfo.hectares >= 1 && (
+            {!isArpenteur && onSplitParcel && areaInfo.sqMeters >= 2 * MIN_LOT_M2 && (
               <button
                 onClick={() => setShowSplit(true)}
                 className="h-10 px-3 bg-white border border-slate-200 hover:bg-slate-50 text-slate-800 font-medium rounded-lg text-[13px] flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap flex-shrink-0"
-                title="Diviser la parcelle en plusieurs lots (1 ha, 2 ha… ou lots égaux)"
+                title="Diviser la parcelle en plusieurs lots (en hectares, en m² ou en lots égaux)"
                 aria-label="Morceler"
               >
                 <Scissors className="w-4 h-4 text-slate-500" /> <span className="hidden sm:inline">Morceler</span>
