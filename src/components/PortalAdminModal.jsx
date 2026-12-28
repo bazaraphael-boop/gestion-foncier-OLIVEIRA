@@ -609,13 +609,6 @@ function OccupiedTab({ occupied, draftPoints, onStartDrawing, registryOccupied, 
     }
   };
 
-  const notImported = registryOccupied.filter((p) => !occupied.some((o) => o.sourceId === p.id));
-  const importRegistry = async () => {
-    const added = notImported.map((p) => ({ id: newOccupiedId(), sourceId: p.id, name: 'Parcelle occupée', geometry: p.geometry }));
-    const ok = await save([...occupied, ...added]);
-    if (ok) setMessage({ tone: 'ok', text: `${added.length} parcelle(s) occupée(s) ajoutée(s) au portail.` });
-  };
-
   const remove = async (id) => {
     const ok = await save(occupied.filter((o) => o.id !== id));
     if (ok) setConfirmDelete(null);
@@ -658,16 +651,12 @@ function OccupiedTab({ occupied, draftPoints, onStartDrawing, registryOccupied, 
       </section>
 
       <section className="space-y-2">
-        <h3 className="text-[13px] font-semibold text-slate-800">Depuis le registre</h3>
-        {registryOccupied.length === 0 ? (
-          <p className="text-[12.5px] text-slate-500">Aucune parcelle n’est marquée « Occupé » dans le registre.</p>
-        ) : notImported.length === 0 ? (
-          <p className="text-[12.5px] text-slate-500">Les {registryOccupied.length} parcelles occupées du registre sont déjà sur le portail.</p>
-        ) : (
-          <button type="button" onClick={importRegistry} disabled={busy} className="h-9 px-3.5 rounded-lg border border-slate-300 hover:bg-slate-50 text-[13px] font-semibold text-slate-800 disabled:opacity-50">
-            Ajouter les {notImported.length} parcelle(s) marquée(s) « Occupé »
-          </button>
-        )}
+        <h3 className="text-[13px] font-semibold text-slate-800">Parcelles du registre</h3>
+        <p className="text-[12.5px] text-slate-600">
+          {registryOccupied.length === 0
+            ? 'Aucune parcelle n’est marquée « Occupé » dans le registre.'
+            : `Les ${registryOccupied.length} parcelle(s) marquée(s) « Occupé » dans le registre s’affichent automatiquement en rouge sur le portail. Passez une parcelle en « Occupé » ou en « Libre » dans sa fiche : le portail suit tout seul.`}
+        </p>
       </section>
 
       {message && (

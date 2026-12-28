@@ -554,6 +554,7 @@ function MapPanel({ title, onClose, children, className = '' }) {
 export default function MapView({
   concessionPolygon,
   subZones = [],
+  portalOccupied = [],
   parcels = [],
   selectedParcel,
   selectedParcelIds = [],
@@ -2051,6 +2052,22 @@ export default function MapView({
               </div>
             </Tooltip>
           </Marker>
+        ))}
+
+        {/* Occupied areas drawn for the client portal (admin only): not clickable, parcels stay selectable */}
+        {portalOccupied.map((o) => (
+          <Polygon
+            key={`portal_${o.id}`}
+            positions={o.geometry.coordinates[0].map(([lng, lat]) => [lat, lng])}
+            interactive={false}
+            pathOptions={{ color: '#dc2626', weight: 2, dashArray: '6, 5', fillColor: '#dc2626', fillOpacity: 0.18 }}
+          >
+            {!isDrawing && !isMeasuring && (
+              <Tooltip permanent direction="center" className="zone-name-label" opacity={0.9}>
+                {o.name || 'Zone occupée'} · portail client
+              </Tooltip>
+            )}
+          </Polygon>
         ))}
 
         {/* Zones of the concession (Zone ISETECH and the zones added by the admin): outline only and

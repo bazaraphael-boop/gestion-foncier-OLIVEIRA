@@ -6,7 +6,7 @@ import * as turf from '@turf/turf';
 import { Loader2, WifiOff, X, Phone, MessageCircle, ChevronLeft, ChevronRight, ChevronsRight, MapPin, Hand, Info, Play, Maximize2 } from 'lucide-react';
 import { COASTAL_ZONES, OCEAN_COASTLINE_LEAFLET } from '../utils/coastalZones';
 import { fetchPortalData, mediaUrl } from '../services/portalService';
-import { estimateAt, formatUsd, pricedBands, PRICE_BANDS } from '../utils/portalPricing';
+import { estimateAt, formatUsd, pricedBands, PRICE_BANDS, allOccupied } from '../utils/portalPricing';
 import PortalSplash from './PortalSplash';
 
 const SPLASH_MIN_MS = 900;
@@ -146,7 +146,7 @@ function MapLayers({ data, focusBand, pickedPoint, onPlace, baseLayer = 'satelli
         />
       )}
       {/* Areas already sold or occupied (drawn by the admin) */}
-      {(data.settings?.occupied || []).map((o) => (
+      {allOccupied(data.settings).map((o) => (
         <Polygon
           key={o.id}
           positions={toLatLng(o.geometry.coordinates[0])}
@@ -210,7 +210,7 @@ function MapOverlay({ data, focus, onFocusAll, pickedPoint, onPick, onPlace, onC
           <ClickToEstimate onPick={onPick} />
           <MapLayers data={data} focusBand={focus?.band} pickedPoint={pickedPoint} onPlace={onPlace} baseLayer={baseLayer} />
         </MapContainer>
-        {data.settings?.occupied?.length > 0 && (
+        {allOccupied(data.settings).length > 0 && (
           <div className="absolute top-3 left-3 z-[1000] rounded-full bg-white shadow-lg h-10 px-3.5 flex items-center gap-2 text-[12.5px] font-bold text-slate-800">
             <span className="w-3.5 h-3.5 rounded-sm bg-[#dc2626]/80 border-2 border-[#ef4444]" /> Déjà occupé
           </div>
