@@ -11,6 +11,7 @@ import { LiveSurveyorsLayer, LiveSurveyorsPanel } from './LiveSurveyors';
 import { countCachedTiles, clearCachedTiles, useOnlineStatus } from '../utils/offlineTiles';
 import { lngLatToCadastreXY, buildSourceCoordinates } from '../utils/utm';
 import {
+  Store,
   Layers3,
   Layers,
   MapPin,
@@ -611,6 +612,22 @@ export default function MapView({
   const [inspectedBorne, setInspectedBorne] = useState(null);
   const [showSubZones, setShowSubZones] = useState(true);
   const [showOceanZones, setShowOceanZones] = useState(true);
+  // Occupied areas of the client portal: hidden by default (they clutter the map), choice remembered
+  const [showPortalOccupied, setShowPortalOccupiedState] = useState(() => {
+    try {
+      return localStorage.getItem('geocadastre_show_portal_occupied') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const setShowPortalOccupied = (value) => {
+    setShowPortalOccupiedState(value);
+    try {
+      localStorage.setItem('geocadastre_show_portal_occupied', value ? '1' : '0');
+    } catch {
+      // Storage unavailable: the choice lasts for this visit
+    }
+  };
   const [userLocation, setUserLocation] = useState(null);
   const [sharpnessHD, setSharpnessHD] = useState(true);
   const [showMobileGisMenu, setShowMobileGisMenu] = useState(false);
@@ -1453,6 +1470,9 @@ export default function MapView({
             <div className="h-px bg-slate-100 my-2" />
             <div className="px-2.5 pt-1 pb-1 text-[11px] font-semibold text-slate-400">Calques</div>
             <LayerSwitch icon={Waves} label="Zonage littoral" detail="Bandes de distance à l'océan" checked={showOceanZones} onChange={setShowOceanZones} />
+            {portalOccupied.length > 0 && (
+              <LayerSwitch icon={Store} label="Zones occupées (portail client)" detail={`${portalOccupied.length} zone(s) tracée(s) pour le portail`} checked={showPortalOccupied} onChange={setShowPortalOccupied} />
+            )}
             <LayerSwitch icon={Hexagon} label="Périmètre de la concession" detail="5 310 ha" checked={showConcession} onChange={setShowConcession} />
             {canViewAndInspectBornes && (
               <LayerSwitch icon={MapPin} label="Bornes du périmètre" detail="P1 à P32, avec altitude" checked={showConcessionBornes} onChange={setShowConcessionBornes} />
@@ -1858,6 +1878,9 @@ export default function MapView({
         {openMapPanel === 'layers' && (
           <MapPanel title="Calques & légende" onClose={() => setOpenMapPanel(null)} className="absolute top-0 left-full ml-2 w-72 max-h-[calc(100dvh-160px)] overflow-y-auto">
             <LayerSwitch icon={Waves} label="Zonage littoral" detail="Bandes de distance à l'océan" checked={showOceanZones} onChange={setShowOceanZones} />
+            {portalOccupied.length > 0 && (
+              <LayerSwitch icon={Store} label="Zones occupées (portail client)" detail={`${portalOccupied.length} zone(s) tracée(s) pour le portail`} checked={showPortalOccupied} onChange={setShowPortalOccupied} />
+            )}
             <LayerSwitch icon={Hexagon} label="Périmètre de la concession" detail="5 310 ha" checked={showConcession} onChange={setShowConcession} />
             {canViewAndInspectBornes && (
               <LayerSwitch icon={MapPin} label="Bornes du périmètre" detail="P1 à P32, avec altitude" checked={showConcessionBornes} onChange={setShowConcessionBornes} />
@@ -2055,7 +2078,7 @@ export default function MapView({
         ))}
 
         {/* Occupied areas drawn for the client portal (admin only): not clickable, parcels stay selectable */}
-        {portalOccupied.map((o) => (
+        {showPortalOccupied && portalOccupied.map((o) => (
           <Polygon
             key={`portal_${o.id}`}
             positions={o.geometry.coordinates[0].map(([lng, lat]) => [lat, lng])}
