@@ -27,9 +27,10 @@ export const DEFAULT_PORTAL_SETTINGS = {
   whatsapp: '+243 81 81 23 576',
   address: '200 Av. Kabinda, Kinshasa',
   intro: '',
-  // Areas already sold or occupied, drawn by the admin: [{ id, name, geometry: Polygon }]
+  // Areas drawn by the admin for the portal: [{ id, name, status, geometry: Polygon }]
+  // (key kept from the first version, when every area was « occupé »)
   occupied: [],
-  // Parcels marked « Occupé » in the registry, kept in step by the admin app: [{ id, geometry }]
+  // Registry parcels marked « Occupé », kept in step by the admin app: [{ id, geometry }]
   occupiedParcels: []
 };
 
@@ -80,31 +81,46 @@ export function zoneAt([lng, lat], zones) {
  * What the portal shows for a [lng, lat] point.
  * @returns {{ zone, band, distanceMeters, inConcession, inEasement, offers: Array<{ format, price }> }}
  */
-/** Everything shown as occupied: areas drawn by the admin + parcels marked « Occupé » in the registry */
-export function allOccupied(settings) {
+// Status of an area on the portal: what the client sees and its colour
+export const PORTAL_STATUS = {
+  disponible: { label: 'Disponible', color: '#16a34a', stroke: '#22c55e' },
+  reserve: { label: 'Réservé', color: '#d97706', stroke: '#f59e0b' },
+  occupe: { label: 'Déjà occupé', color: '#dc2626', stroke: '#ef4444' }
+};
+const statusOf = (s) => (PORTAL_STATUS[s] ? s : 'occupe');
+
+/** Every area shown on the portal: drawn by the admin (any status) + registry parcels marked « Occupé » */
+export function allPortalAreas(settings) {
   const s = settings || {};
-  const drawn = s.occupied || [];
+  const drawn = (s.occupied || []).map((o) => ({ ...o, status: statusOf(o.status) }));
   const imported = new Set(drawn.map((o) => o.sourceId).filter(Boolean));
   const parcels = (s.occupiedParcels || [])
     .filter((p) => !imported.has(p.id))
-    .map((p) => ({ id: `parcel_${p.id}`, name: 'Parcelle occupée', geometry: p.geometry }));
+    .map((p) => ({ id: `parcel_${p.id}`, name: '', status: 'occupe', geometry: p.geometry }));
   return [...drawn, ...parcels];
 }
+/** Kept for older calls */
+export const allOccupied = allPortalAreas;
 
-/** Occupied area containing the [lng, lat] point, or null */
-export function occupiedAt([lng, lat], occupied) {
+/** Area under the [lng, lat] point (the smallest one when several overlap), or null */
+export function areaAt([lng, lat], areas) {
   const pt = turf.point([lng, lat]);
-  return (
-    (occupied || []).find((o) => {
-      try {
-        return turf.booleanPointInPolygon(pt, o.geometry);
-      } catch {
-        return false;
-      }
-    }) || null
-  );
+  const hits = (areas || []).filter((o) => {
+    try {
+      return turf.booleanPointInPolygon(pt, o.geometry);
+    } catch {
+      return false;
+    }
+  });
+  if (hits.length < 2) return hits[0] || null;
+  return hits.reduce((best, o) => (turf.area(o.geometry) < turf.area(best.geometry) ? o : best));
 }
+export const occupiedAt = areaAt;
 
+/**
+ * What the portal shows for a [lng, lat] point.
+ * @returns {{ zone, area, band, distanceMeters, inConcession, inEasement, offers: Array<{ format, price }> }}
+ */
 export function estimateAt([lng, lat], { zones, settings, concession }) {
   const s = mergeSettings(settings);
   let inConcession = true;
@@ -121,7 +137,7 @@ export function estimateAt([lng, lat], { zones, settings, concession }) {
   const band = PRICE_BANDS.find((b) => b.code === code);
   return {
     zone: zoneAt([lng, lat], zones),
-    occupied: occupiedAt([lng, lat], allOccupied(s)),
+    area: areaAt([lng, lat], allPortalAreas(s)),
     band,
     distanceMeters,
     inConcession,
