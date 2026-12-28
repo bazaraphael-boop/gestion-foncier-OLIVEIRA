@@ -84,7 +84,7 @@ export function zoneAt([lng, lat], zones) {
 // Status of an area on the portal: what the client sees and its colour
 export const PORTAL_STATUS = {
   disponible: { label: 'Disponible', color: '#16a34a', stroke: '#22c55e' },
-  reserve: { label: 'Réservé', color: '#d97706', stroke: '#f59e0b' },
+  reserve: { label: 'Réservé', color: '#0ea5e9', stroke: '#38bdf8' }, // sky blue: never mistaken for the orange of disputes
   occupe: { label: 'Déjà occupé', color: '#dc2626', stroke: '#ef4444' }
 };
 const statusOf = (s) => (PORTAL_STATUS[s] ? s : 'occupe');

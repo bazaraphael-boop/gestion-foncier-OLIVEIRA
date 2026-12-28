@@ -614,7 +614,7 @@ function OccupiedTab({ occupied, draftPoints, onStartDrawing, registryOccupied, 
     const ok = await save([...occupied, { id: newOccupiedId(), name: name.trim().slice(0, 60) || defaultName[status], status, geometry: check.geometry }]);
     if (ok) {
       setUtmText('');
-      setMessage({ tone: 'ok', text: `Zone ajoutée : elle apparaît en ${status === 'disponible' ? 'vert' : status === 'reserve' ? 'orange' : 'rouge'} sur le portail.` });
+      setMessage({ tone: 'ok', text: `Zone ajoutée : elle apparaît en ${status === 'disponible' ? 'vert' : status === 'reserve' ? 'bleu ciel' : 'rouge'} sur le portail.` });
     }
   };
 
