@@ -1093,8 +1093,8 @@ export default function ParcelModal({ parcel, onClose, onUpdateParcel, onDeleteP
           <MorcellementModal
             parcel={parcel}
             onClose={() => setShowSplit(false)}
-            onConfirm={(pieces) => {
-              if (onSplitParcel(parcel, pieces)) setShowSplit(false);
+            onConfirm={(pieces, options) => {
+              if (onSplitParcel(parcel, pieces, options)) setShowSplit(false);
             }}
           />
         </Suspense>

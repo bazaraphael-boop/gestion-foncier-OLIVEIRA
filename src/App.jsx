@@ -845,10 +845,13 @@ La modification reste visible sur cet appareil mais n'est pas partagée.`);
 
   // Morcellement (admin): the parcel is replaced by its lots, numbered « LOT-1 », « LOT-2 »…
   // They keep its occupant and status, and record where they come from. Returns true when done.
-  const handleSplitParcel = (parent, pieces) => {
+  const handleSplitParcel = (parent, pieces, { keepParent = false } = {}) => {
     if (!isAdmin || !pieces?.length) return false;
     const lot = parent.properties?.lotNumber || parent.id;
-    if (!window.confirm(`Remplacer ${lot} par ${pieces.length} lots (${lot}-1 à ${lot}-${pieces.length}) ? La parcelle d'origine sera retirée du registre.`)) return false;
+    const question = keepParent
+      ? `Créer ${pieces.length} lots (${lot}-1 à ${lot}-${pieces.length}) à l'intérieur de ${lot} ? ${lot} reste au registre comme contour d'ensemble.`
+      : `Remplacer ${lot} par ${pieces.length} lots (${lot}-1 à ${lot}-${pieces.length}) ? La parcelle d'origine sera retirée du registre.`;
+    if (!window.confirm(question)) return false;
     const now = Date.now();
     const today = new Date().toISOString().split('T')[0];
     const {
@@ -881,22 +884,25 @@ La modification reste visible sur cet appareil mais n'est pas partagée.`);
         geometry: piece.geometry
       };
     });
-    const isParent = (p) => p.id === parent.id;
+    const isParent = (p) => !keepParent && p.id === parent.id;
     setIsetechParcels((prev) => [...children, ...prev.filter((p) => !isParent(p))]);
     setGlobalParcels((prev) => [...children, ...prev.filter((p) => !isParent(p))]);
     bulkSaveParcelsToSupabase(children).then((ok) => {
       reportCloudRefusal(ok, { properties: { lotNumber: children.map((c) => c.properties.lotNumber).join(', ') } });
-      if (ok) deleteParcelFromSupabase(parent.id);
+      if (ok && !keepParent) deleteParcelFromSupabase(parent.id);
     });
     setSelectedParcel(children[0]);
-    setSelectedParcelIds((prev) => prev.filter((id) => id !== parent.id));
+    if (!keepParent) setSelectedParcelIds((prev) => prev.filter((id) => id !== parent.id));
     logActivity({
       role: 'admin',
       actor: 'Administrateur',
       action: 'PARCEL_SPLIT',
-      actionLabel: `Morcellement du lot ${lot} en ${children.length} lots`,
+      actionLabel: `Morcellement du lot ${lot} en ${children.length} lots${keepParent ? ` (${lot} gardé comme contour)` : ''}`,
       target: lot,
-      details: children.map((c) => `${c.properties.lotNumber} : ${c.properties.formattedHa}`).join(' ; '),
+      details:
+        children.length > 20
+          ? `${children.length} lots de ${children[0].properties.formattedSqM} (${children[0].properties.lotNumber} à ${children[children.length - 1].properties.lotNumber})`
+          : children.map((c) => `${c.properties.lotNumber} : ${c.properties.formattedHa}`).join(' ; '),
       severity: 'warning'
     });
     return true;

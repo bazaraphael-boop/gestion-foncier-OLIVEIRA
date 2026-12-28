@@ -2,7 +2,17 @@ import React, { useMemo, useState } from 'react';
 import { X, Scissors, Info } from 'lucide-react';
 import { splitParcel, MIN_LOT_M2 } from '../utils/splitParcel';
 import { latLngToUtm } from '../utils/utm';
-import { formatArea } from '../utils/geoUtils';
+import { formatArea, gridArea } from '../utils/geoUtils';
+import { autoSubdivide } from '../utils/autoSubdivide';
+
+// Usual lot sizes in the concession (width × length, metres)
+const DIM_PRESETS = [
+  [20, 30],
+  [20, 20],
+  [15, 20],
+  [25, 40],
+  [30, 30]
+];
 
 // Admin: morcellement of a parcel of 1 ha or more into lots of a given area (1 ha, 2 ha…) or into a
 // number of equal lots. Preview of the cut, then the parcel is replaced by its lots.
@@ -11,13 +21,17 @@ const COLORS = ['#22c55e', '#0ea5e9', '#f59e0b', '#a855f7', '#ef4444', '#14b8a6'
 const nf2 = new Intl.NumberFormat('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 4 });
 
 /** SVG plan of the parcel and its lots (north up) */
-function Preview({ parcel, pieces }) {
+function Preview({ parcel, pieces, roads = null }) {
   const project = ([lng, lat]) => {
     const { easting, northing } = latLngToUtm(lat, lng);
     return [easting, northing];
   };
   const rings = (pieces.length ? pieces.map((p) => p.geometry.coordinates[0]) : [parcel.geometry.coordinates[0]]).map((r) => r.map(project));
-  const all = rings.flat();
+  const outline = parcel.geometry.coordinates[0].map(project);
+  const roadRings = roads
+    ? (roads.geometry.type === 'Polygon' ? [roads.geometry.coordinates] : roads.geometry.coordinates).map((poly) => poly[0].map(project))
+    : [];
+  const all = [...rings.flat(), ...outline];
   const xs = all.map((p) => p[0]);
   const ys = all.map((p) => p[1]);
   const [minX, maxX, minY, maxY] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
@@ -30,6 +44,10 @@ function Preview({ parcel, pieces }) {
   const sy = (y) => H - (oy + (y - minY) * k);
   return (
     <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-auto rounded-lg bg-slate-50 border border-slate-200" role="img" aria-label="Aperçu du morcellement">
+      <polygon points={outline.map(([x, y]) => `${sx(x)},${sy(y)}`).join(' ')} fill="#f1f5f9" stroke="#0f172a" strokeWidth="1.2" strokeDasharray="4 3" />
+      {roadRings.map((r, i) => (
+        <polygon key={`road${i}`} points={r.map(([x, y]) => `${sx(x)},${sy(y)}`).join(' ')} fill="#94a3b8" fillOpacity={0.8} stroke="none" />
+      ))}
       {rings.map((r, i) => {
         const cx = r.reduce((a, p) => a + p[0], 0) / r.length;
         const cy = r.reduce((a, p) => a + p[1], 0) / r.length;
@@ -42,7 +60,7 @@ function Preview({ parcel, pieces }) {
               stroke="#0f172a"
               strokeWidth="1.2"
             />
-            {pieces.length > 0 && (
+            {pieces.length > 0 && pieces.length <= 60 && (
               <text x={sx(cx)} y={sy(cy)} textAnchor="middle" dominantBaseline="middle" fontSize="12" fontWeight="800" fill="#0f172a">
                 {i + 1}
               </text>
@@ -64,12 +82,33 @@ export default function MorcellementModal({ parcel, onClose, onConfirm }) {
   const [count, setCount] = useState('2');
   const [remainder, setRemainder] = useState('merge');
   const [direction, setDirection] = useState('across');
+  // « Par dimensions »: lots of width × length with access roads (same rules as the automatic lotissement)
+  const [dimW, setDimW] = useState('20');
+  const [dimL, setDimL] = useState('30');
+  const [roadW, setRoadW] = useState('8');
+  const [edgeAccess, setEdgeAccess] = useState(false);
+  const [keepParent, setKeepParent] = useState(true);
   const lot = parcel.properties?.lotNumber || parcel.id;
 
-  const result = useMemo(
-    () => splitParcel(parcel, { mode, lotHa: Number(String(lotHa).replace(',', '.')), count: Number(count), remainder, direction }),
-    [parcel, mode, lotHa, count, remainder, direction]
-  );
+  const result = useMemo(() => {
+    if (mode !== 'dims') {
+      return splitParcel(parcel, { mode, lotHa: Number(String(lotHa).replace(',', '.')), count: Number(count), remainder, direction });
+    }
+    const areaM2 = gridArea(parcel);
+    const w = Number(String(dimW).replace(',', '.'));
+    const l = Number(String(dimL).replace(',', '.'));
+    if (!(w > 0 && l > 0)) return { pieces: [], areaM2, error: 'Indiquez la largeur et la longueur des lots.' };
+    if (w * l < MIN_LOT_M2) return { pieces: [], areaM2, error: `Un lot de ${w} × ${l} m fait moins de ${MIN_LOT_M2} m² : la loi l’interdit (arrêté n° 0022 du 20 février 2025).` };
+    const ring = parcel.geometry.coordinates[0].slice(0, -1).map(([lng, lat]) => [lat, lng]);
+    const sub = autoSubdivide(ring, { lotW: w, lotL: l, roadW: Number(String(roadW).replace(',', '.')) || 0, perBlock: 10, edgeAccess });
+    if (!sub || !sub.lots.length) return { pieces: [], areaM2, error: `Aucun lot de ${w} × ${l} m ne tient dans la parcelle avec ses voies d’accès.` };
+    return {
+      areaM2,
+      roads: sub.roads,
+      stats: sub.stats,
+      pieces: sub.lots.map((r) => ({ geometry: { type: 'Polygon', coordinates: [r] }, areaM2: w * l }))
+    };
+  }, [parcel, mode, lotHa, count, remainder, direction, dimW, dimL, roadW, edgeAccess]);
   const total = formatArea(result.areaM2);
   const rest = mode === 'size' ? result.areaM2 - Math.floor(result.areaM2 / (Number(String(lotHa).replace(',', '.')) * 10000 || 1)) * Number(String(lotHa).replace(',', '.')) * 10000 : 0;
 
@@ -102,9 +141,60 @@ export default function MorcellementModal({ parcel, onClose, onConfirm }) {
           <div className="flex gap-1 p-1 rounded-xl bg-slate-100" role="tablist">
             {tab('size', 'Par superficie')}
             {tab('count', 'En lots égaux')}
+            {tab('dims', 'Par dimensions')}
           </div>
 
-          {mode === 'size' ? (
+          {mode === 'dims' ? (
+            <div className="space-y-2.5">
+              <div className="flex gap-1.5 flex-wrap">
+                {DIM_PRESETS.map(([w, l]) => {
+                  const on = Number(dimW) === w && Number(dimL) === l;
+                  return (
+                    <button
+                      key={`${w}x${l}`}
+                      type="button"
+                      onClick={() => {
+                        setDimW(String(w));
+                        setDimL(String(l));
+                      }}
+                      className={`h-8 px-3 rounded-full text-[12.5px] font-semibold border ${on ? 'bg-brand-700 text-white border-brand-700' : 'bg-white text-slate-700 border-slate-300'}`}
+                    >
+                      {w} × {l}
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="grid grid-cols-3 gap-2">
+                {[
+                  ['Largeur', dimW, setDimW],
+                  ['Longueur', dimL, setDimL],
+                  ['Voies', roadW, setRoadW]
+                ].map(([label, value, set]) => (
+                  <label key={label} className="block">
+                    <span className="block text-[11.5px] font-medium text-slate-600 mb-1">{label}</span>
+                    <span className="flex items-center h-10 border border-slate-300 rounded-lg focus-within:border-brand-500">
+                      <input inputMode="decimal" value={value} onChange={(e) => set(e.target.value)} className="flex-1 min-w-0 h-full px-2.5 bg-transparent text-[14px] tabular-nums focus:outline-none" />
+                      <span className="pr-2.5 text-[12.5px] text-slate-500">m</span>
+                    </span>
+                  </label>
+                ))}
+              </div>
+              <label className="flex items-start gap-2 text-[12.5px] text-slate-700">
+                <input type="checkbox" checked={edgeAccess} onChange={(e) => setEdgeAccess(e.target.checked)} className="w-4 h-4 mt-0.5" />
+                Les bords de la parcelle longent déjà une route : les lots du bord peuvent donner dessus
+              </label>
+              <label className="flex items-start gap-2 text-[12.5px] text-slate-700">
+                <input type="checkbox" checked={keepParent} onChange={(e) => setKeepParent(e.target.checked)} className="w-4 h-4 mt-0.5" />
+                Garder {lot} comme contour d’ensemble (voies et reste) ; sinon elle est retirée du registre
+              </label>
+              {result.stats && (
+                <div className="rounded-lg bg-slate-50 border border-slate-200 px-3 py-2 text-[12.5px] text-slate-700 space-y-0.5">
+                  <div className="flex justify-between"><span>Voies d’accès</span><span className="tabular-nums">{formatArea(result.stats.roadAreaM2).m2}</span></div>
+                  <div className="flex justify-between"><span>Reste non loti</span><span className="tabular-nums">{formatArea(result.stats.leftoverM2).m2}</span></div>
+                </div>
+              )}
+            </div>
+          ) : mode === 'size' ? (
             <div className="space-y-2">
               <label className="block">
                 <span className="block text-[12px] font-medium text-slate-600 mb-1">Superficie de chaque lot (en hectares : 0,5 = 5 000 m²)</span>
@@ -159,6 +249,7 @@ export default function MorcellementModal({ parcel, onClose, onConfirm }) {
             </label>
           )}
 
+          {mode !== 'dims' && (
           <fieldset>
             <legend className="text-[12px] font-medium text-slate-600 mb-1.5">Sens des coupes</legend>
             <div className="grid grid-cols-2 gap-1.5">
@@ -177,11 +268,16 @@ export default function MorcellementModal({ parcel, onClose, onConfirm }) {
               ))}
             </div>
           </fieldset>
+          )}
 
-          <Preview parcel={parcel} pieces={result.pieces} />
+          <Preview parcel={parcel} pieces={result.pieces} roads={result.roads || null} />
 
           {result.error ? (
             <p className="text-[12.5px] rounded-lg px-3 py-2 bg-rose-50 text-rose-800">{result.error}</p>
+          ) : result.pieces.length > 12 ? (
+            <p className="text-[13px] text-slate-800">
+              <strong>{result.pieces.length} lots</strong> de {nf2.format(result.pieces[0].areaM2 / 10000)} ha ({formatArea(result.pieces[0].areaM2).m2}), numérotés {lot}-1 à {lot}-{result.pieces.length}.
+            </p>
           ) : (
             <ul className="space-y-1">
               {result.pieces.map((p, i) => (
@@ -209,7 +305,7 @@ export default function MorcellementModal({ parcel, onClose, onConfirm }) {
           <button
             type="button"
             disabled={!!result.error || !result.pieces.length}
-            onClick={() => onConfirm(result.pieces)}
+            onClick={() => onConfirm(result.pieces, { keepParent: mode === 'dims' && keepParent })}
             className="flex-1 h-10 rounded-lg bg-brand-700 hover:bg-brand-800 text-white text-[13px] font-semibold flex items-center justify-center gap-1.5 disabled:opacity-40"
           >
             <Scissors className="w-4 h-4" /> Morceler en {result.pieces.length || '…'} lots
