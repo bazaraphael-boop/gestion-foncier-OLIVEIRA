@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, lazy, Suspense } from 'react';
 import { createPortal } from 'react-dom';
 import QRCode from 'qrcode';
 import { logActivity } from '../services/auditService';
@@ -7,6 +7,7 @@ import { getOceanZoneInfo } from '../utils/coastalZones';
 import { utmToLatLng, parseUtmList, lngLatToCadastreXY, buildSourceCoordinates } from '../utils/utm';
 import OfficialHeaderBanner from './OfficialHeaderBanner';
 import DeleteConfirmModal from './DeleteConfirmModal';
+const MorcellementModal = lazy(() => import('./MorcellementModal'));
 import { SituationPlan, BornagePlan, SatelliteFigure } from './ParcelPlans';
 import { ParcelPhotoGallery } from './ParcelPhotos';
 import { ParcelDocumentList } from './ParcelDocuments';
@@ -28,7 +29,8 @@ import {
   ShieldCheck,
   Plus,
   Waves,
-  Navigation
+  Navigation,
+  Scissors
 } from 'lucide-react';
 
 const todayIso = () => {
@@ -44,7 +46,8 @@ function releveIssuedOnText(parcel) {
   return `${d}/${m}/${y}`;
 }
 
-export default function ParcelModal({ parcel, onClose, onUpdateParcel, onDeleteParcel, isVisitorMode, isArpenteur, concessionPolygon, onFindBornes }) {
+export default function ParcelModal({ parcel, onClose, onUpdateParcel, onDeleteParcel, isVisitorMode, isArpenteur, concessionPolygon, onFindBornes, onSplitParcel }) {
+  const [showSplit, setShowSplit] = useState(false);
   const [isEditing, setIsEditing] = useState(false);
   const [showReleve, setShowReleve] = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
@@ -1060,6 +1063,15 @@ export default function ParcelModal({ parcel, onClose, onUpdateParcel, onDeleteP
             >
               <Printer className="w-4 h-4 text-slate-500" /> Relevé PDF
             </button>
+            {!isArpenteur && onSplitParcel && areaInfo.hectares >= 1 && (
+              <button
+                onClick={() => setShowSplit(true)}
+                className="h-10 px-3 bg-white border border-slate-200 hover:bg-slate-50 text-slate-800 font-medium rounded-lg text-[13px] flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                title="Diviser la parcelle en plusieurs lots (1 ha, 2 ha… ou lots égaux)"
+              >
+                <Scissors className="w-4 h-4 text-slate-500" /> Morceler
+              </button>
+            )}
             {!isArpenteur && (
               <button
                 onClick={() => setShowDeleteConfirm(true)}
@@ -1073,6 +1085,17 @@ export default function ParcelModal({ parcel, onClose, onUpdateParcel, onDeleteP
           </div>
         )}
       </aside>
+      {showSplit && (
+        <Suspense fallback={null}>
+          <MorcellementModal
+            parcel={parcel}
+            onClose={() => setShowSplit(false)}
+            onConfirm={(pieces) => {
+              if (onSplitParcel(parcel, pieces)) setShowSplit(false);
+            }}
+          />
+        </Suspense>
+      )}
     </>
   );
 }

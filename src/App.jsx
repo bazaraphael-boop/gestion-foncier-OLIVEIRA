@@ -842,6 +842,65 @@ La modification reste visible sur cet appareil mais n'est pas partagée.`);
     });
   };
 
+  // Morcellement (admin): the parcel is replaced by its lots, numbered « LOT-1 », « LOT-2 »…
+  // They keep its occupant and status, and record where they come from. Returns true when done.
+  const handleSplitParcel = (parent, pieces) => {
+    if (!isAdmin || !pieces?.length) return false;
+    const lot = parent.properties?.lotNumber || parent.id;
+    if (!window.confirm(`Remplacer ${lot} par ${pieces.length} lots (${lot}-1 à ${lot}-${pieces.length}) ? La parcelle d'origine sera retirée du registre.`)) return false;
+    const now = Date.now();
+    const today = new Date().toISOString().split('T')[0];
+    const {
+      sourceCoordinates: _src,
+      photos: _photos,
+      documents: _docs,
+      releveIssuedOn: _rel,
+      areaSqM: _a,
+      areaHa: _h,
+      formattedSqM: _fs,
+      formattedHa: _fh,
+      ...inherited
+    } = parent.properties || {};
+    const children = pieces.map((piece, i) => {
+      const area = calculateArea(piece.geometry);
+      return {
+        type: 'Feature',
+        id: `parcelle_${now}_m${i + 1}`,
+        properties: {
+          ...inherited,
+          lotNumber: `${lot}-${i + 1}`,
+          parentLot: lot,
+          notes: [inherited.notes, `Issu du morcellement de ${lot} le ${new Date().toLocaleDateString('fr-FR')} (lot ${i + 1}/${pieces.length})`].filter(Boolean).join(' — '),
+          createdAt: today,
+          areaSqM: area.sqMeters,
+          areaHa: area.hectares,
+          formattedSqM: area.formattedSqM,
+          formattedHa: area.formattedHa
+        },
+        geometry: piece.geometry
+      };
+    });
+    const isParent = (p) => p.id === parent.id;
+    setIsetechParcels((prev) => [...children, ...prev.filter((p) => !isParent(p))]);
+    setGlobalParcels((prev) => [...children, ...prev.filter((p) => !isParent(p))]);
+    bulkSaveParcelsToSupabase(children).then((ok) => {
+      reportCloudRefusal(ok, { properties: { lotNumber: children.map((c) => c.properties.lotNumber).join(', ') } });
+      if (ok) deleteParcelFromSupabase(parent.id);
+    });
+    setSelectedParcel(children[0]);
+    setSelectedParcelIds((prev) => prev.filter((id) => id !== parent.id));
+    logActivity({
+      role: 'admin',
+      actor: 'Administrateur',
+      action: 'PARCEL_SPLIT',
+      actionLabel: `Morcellement du lot ${lot} en ${children.length} lots`,
+      target: lot,
+      details: children.map((c) => `${c.properties.lotNumber} : ${c.properties.formattedHa}`).join(' ; '),
+      severity: 'warning'
+    });
+    return true;
+  };
+
   const handleToggleSelectParcel = (parcelId) => {
     setSelectedParcelIds((prev) =>
       prev.includes(parcelId) ? prev.filter((id) => id !== parcelId) : [...prev, parcelId]
@@ -1362,6 +1421,7 @@ La modification reste visible sur cet appareil mais n'est pas partagée.`);
               isVisitorMode={false}
               isArpenteur={isArpenteur}
               concessionPolygon={concessionPolygon}
+              onSplitParcel={isAdmin ? handleSplitParcel : undefined}
               onFindBornes={() => {
                 setBorneFinder({ query: '', parcel: selectedParcel });
                 setSelectedParcel(null);
