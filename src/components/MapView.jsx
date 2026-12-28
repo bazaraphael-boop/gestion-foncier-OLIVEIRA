@@ -189,9 +189,19 @@ function TileLoadingWatcher({ onLoadingChange }) {
     let pendingTiles = 0;
     let timer = null;
 
+    // Shown only when the imagery takes a while (no flash on every pan), never stuck for long
+    let showTimer = null;
+    let safety = null;
     const onStart = () => {
       pendingTiles++;
-      onLoadingChange(true);
+      if (!showTimer) showTimer = setTimeout(() => onLoadingChange(true), 700);
+      clearTimeout(safety);
+      safety = setTimeout(() => {
+        pendingTiles = 0;
+        clearTimeout(showTimer);
+        showTimer = null;
+        onLoadingChange(false);
+      }, 8000);
     };
 
     const onEnd = () => {
@@ -199,6 +209,9 @@ function TileLoadingWatcher({ onLoadingChange }) {
       if (pendingTiles === 0) {
         if (timer) clearTimeout(timer);
         timer = setTimeout(() => {
+          clearTimeout(showTimer);
+          showTimer = null;
+          clearTimeout(safety);
           onLoadingChange(false);
         }, 250);
       }
@@ -207,13 +220,17 @@ function TileLoadingWatcher({ onLoadingChange }) {
     map.on('tileloadstart', onStart);
     map.on('tileload', onEnd);
     map.on('tileerror', onEnd);
+    map.on('tileabort', onEnd); // tiles dropped when zooming or panning quickly
     map.on('load', () => onLoadingChange(false));
 
     return () => {
       if (timer) clearTimeout(timer);
+      clearTimeout(showTimer);
+      clearTimeout(safety);
       map.off('tileloadstart', onStart);
       map.off('tileload', onEnd);
       map.off('tileerror', onEnd);
+      map.off('tileabort', onEnd);
     };
   }, [map, onLoadingChange]);
 
@@ -641,7 +658,7 @@ export default function MapView({
   const [userLocation, setUserLocation] = useState(null);
   const [sharpnessHD, setSharpnessHD] = useState(true);
   const [showMobileGisMenu, setShowMobileGisMenu] = useState(false);
-  const [isTilesLoading, setIsTilesLoading] = useState(true);
+  const [isTilesLoading, setIsTilesLoading] = useState(false);
   const [surveyorFocus, setSurveyorFocus] = useState(null);
   // Surveyors' trails can be hidden; the choice is remembered on this device
   const [showSurveyorTrails, setShowSurveyorTrails] = useState(() => {
