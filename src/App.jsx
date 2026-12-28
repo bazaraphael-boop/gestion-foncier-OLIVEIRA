@@ -375,6 +375,34 @@ export default function App() {
   const isArpenteur = session?.role === 'arpenteur';
   const isAdmin = session?.role === 'admin';
 
+  // Right after sign-in, the phone asks once for its position (needed by the GPS, the bornes guidance and
+  // the live tracking), so the field tools work at once. Never asked again when already granted or refused.
+  useEffect(() => {
+    if (!session?.role || session.role === 'client' || !navigator.geolocation) return undefined;
+    let cancelled = false;
+    const ask = () => {
+      if (cancelled) return;
+      navigator.geolocation.getCurrentPosition(() => {}, () => {}, { enableHighAccuracy: false, timeout: 15000, maximumAge: 600000 });
+    };
+    try {
+      if (sessionStorage.getItem('geocadastre_location_asked')) return undefined;
+      sessionStorage.setItem('geocadastre_location_asked', '1');
+    } catch {
+      // Storage unavailable: asked once per page load
+    }
+    if (navigator.permissions?.query) {
+      navigator.permissions
+        .query({ name: 'geolocation' })
+        .then((st) => st.state === 'prompt' && ask())
+        .catch(ask);
+    } else {
+      ask();
+    }
+    return () => {
+      cancelled = true;
+    };
+  }, [session?.role]);
+
   // Client portal: occupied areas drawn by the admin are also shown on the admin map
   const refreshPortalOccupied = useCallback(() => {
     if (!isAdmin) return;

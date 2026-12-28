@@ -26,6 +26,26 @@ const normalize = (t) =>
 
 const label = (i) => `B${i + 1}`;
 
+// Where to turn the location back on once it was refused (the browser no longer asks by itself)
+function locationHelp() {
+  const ua = navigator.userAgent || '';
+  const ios = /iPhone|iPad|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const browser = /CriOS/.test(ua) ? 'Chrome' : /EdgiOS|EdgA/.test(ua) ? 'Edge' : /FxiOS/.test(ua) ? 'Firefox' : ios ? 'Safari' : 'Chrome';
+  if (ios) {
+    return [
+      'Ouvrez Réglages → Confidentialité et sécurité → Service de localisation : activez-le.',
+      `Dans la même liste, touchez « ${browser === 'Safari' ? 'Sites web Safari' : browser} » et choisissez « Lorsque l’app est active ».`,
+      ...(browser === 'Safari' ? ['Revenez ici, touchez « aA » dans la barre d’adresse → Réglages du site web → Position → Autoriser.'] : []),
+      'Revenez ici et touchez « Réessayer ».'
+    ];
+  }
+  return [
+    'Touchez le cadenas (ou ⓘ) à gauche de l’adresse du site → Autorisations → Position → Autoriser.',
+    'Vérifiez que la localisation du téléphone est activée (volet du haut → Localisation).',
+    'Touchez « Réessayer ».'
+  ];
+}
+
 function formatDistance(m) {
   if (m == null || !Number.isFinite(m)) return '—';
   if (m >= 1000) return `${(m / 1000).toFixed(2).replace('.', ',')} km`;
@@ -170,8 +190,33 @@ function Guidance({ parcel, onBack, onClose }) {
   const compassOn = useRef(false);
   const ring = parcel.geometry.coordinates[0].map(([lng, lat]) => [lat, lng]);
 
+  // Location permission: started at once when already granted, else on a tap (browsers, Safari above
+  // all, ask more reliably after a tap). 'denied' shows where to turn it back on.
+  const [gpsState, setGpsState] = useState('checking'); // checking | ask | on | denied
+  const [gpsRun, setGpsRun] = useState(0);
+  useEffect(() => {
+    let cancelled = false;
+    if (!navigator.permissions?.query) {
+      setGpsState('ask');
+      return undefined;
+    }
+    navigator.permissions
+      .query({ name: 'geolocation' })
+      .then((st) => !cancelled && setGpsState(st.state === 'granted' ? 'on' : st.state === 'denied' ? 'denied' : 'ask'))
+      .catch(() => !cancelled && setGpsState('ask'));
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+  const startGps = () => {
+    setGpsError('');
+    setGpsState('on');
+    setGpsRun((n) => n + 1);
+  };
+
   // Live GPS, highest accuracy, no cached position
   useEffect(() => {
+    if (gpsState !== 'on') return undefined;
     if (!navigator.geolocation) {
       setGpsError('Ce téléphone ne donne pas sa position.');
       return undefined;
@@ -186,11 +231,14 @@ function Guidance({ parcel, onBack, onClose }) {
           if (!compassOn.current) setHeading(pos.coords.heading); // direction of walk while no compass
         }
       },
-      (err) => setGpsError(err.code === 1 ? 'Autorisez la localisation pour ce site dans les réglages du téléphone.' : 'Signal GPS faible : allez à découvert.'),
+      (err) => {
+        if (err.code === 1) setGpsState('denied');
+        else setGpsError('Signal GPS faible : allez à découvert.');
+      },
       { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 }
     );
     return () => navigator.geolocation.clearWatch(id);
-  }, []);
+  }, [gpsState, gpsRun]);
 
   // Screen stays on during the walk
   useEffect(() => {
@@ -362,7 +410,40 @@ function Guidance({ parcel, onBack, onClose }) {
         {gpsError && (
           <div className="absolute top-3 inset-x-3 z-[1000] rounded-xl bg-amber-500 text-slate-950 text-[13px] font-semibold px-3 py-2">{gpsError}</div>
         )}
-        {!user && !gpsError && (
+        {(gpsState === 'ask' || gpsState === 'denied') && (
+          <div className="absolute inset-0 z-[1100] bg-slate-950/85 flex items-center justify-center p-4">
+            <div className="w-full max-w-sm rounded-2xl bg-white text-slate-900 p-5 space-y-3 shadow-2xl">
+              <div className="w-12 h-12 rounded-full bg-emerald-100 text-emerald-700 flex items-center justify-center">
+                <Crosshair className="w-6 h-6" />
+              </div>
+              {gpsState === 'ask' ? (
+                <>
+                  <h2 className="font-extrabold text-[17px]">Activer votre position</h2>
+                  <p className="text-[13.5px] text-slate-600">
+                    Pour vous guider jusqu’aux bornes, l’application a besoin de la position GPS du téléphone. Touchez le bouton, puis « Autoriser ».
+                  </p>
+                  <button type="button" onClick={startGps} className="w-full h-12 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[15px] font-bold">
+                    Activer ma position
+                  </button>
+                </>
+              ) : (
+                <>
+                  <h2 className="font-extrabold text-[17px]">La position est bloquée</h2>
+                  <p className="text-[13px] text-slate-600">Le téléphone a refusé la position pour ce site et ne la redemandera pas tout seul :</p>
+                  <ol className="list-decimal pl-5 space-y-1.5 text-[13px] text-slate-800">
+                    {locationHelp().map((step) => (
+                      <li key={step}>{step}</li>
+                    ))}
+                  </ol>
+                  <button type="button" onClick={startGps} className="w-full h-12 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[15px] font-bold">
+                    Réessayer
+                  </button>
+                </>
+              )}
+            </div>
+          </div>
+        )}
+        {!user && !gpsError && gpsState === 'on' && (
           <div className="absolute top-3 inset-x-3 z-[1000] rounded-xl bg-slate-900/90 text-white text-[13px] px-3 py-2 flex items-center gap-2">
             <Loader2 className="w-4 h-4 animate-spin" /> Recherche du signal GPS…
           </div>
