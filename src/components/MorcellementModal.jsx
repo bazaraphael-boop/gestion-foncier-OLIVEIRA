@@ -4,6 +4,7 @@ import { splitParcel, MIN_LOT_M2 } from '../utils/splitParcel';
 import { latLngToUtm } from '../utils/utm';
 import { formatArea, gridArea } from '../utils/geoUtils';
 import { autoSubdivide } from '../utils/autoSubdivide';
+import UrbanNorms from './UrbanNorms';
 
 // Usual lot sizes in the concession (width × length, metres)
 const DIM_PRESETS = [
@@ -21,7 +22,7 @@ const COLORS = ['#22c55e', '#0ea5e9', '#f59e0b', '#a855f7', '#ef4444', '#14b8a6'
 const nf2 = new Intl.NumberFormat('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 4 });
 
 /** SVG plan of the parcel and its lots (north up) */
-function Preview({ parcel, pieces, roads = null }) {
+function Preview({ parcel, pieces, roads = null, avenues = null, greens = [] }) {
   const project = ([lng, lat]) => {
     const { easting, northing } = latLngToUtm(lat, lng);
     return [easting, northing];
@@ -30,6 +31,9 @@ function Preview({ parcel, pieces, roads = null }) {
   const outline = parcel.geometry.coordinates[0].map(project);
   const roadRings = roads
     ? (roads.geometry.type === 'Polygon' ? [roads.geometry.coordinates] : roads.geometry.coordinates).map((poly) => poly[0].map(project))
+    : [];
+  const avenueRings = avenues
+    ? (avenues.geometry.type === 'Polygon' ? [avenues.geometry.coordinates] : avenues.geometry.coordinates).map((poly) => poly[0].map(project))
     : [];
   const all = [...rings.flat(), ...outline];
   const xs = all.map((p) => p[0]);
@@ -47,6 +51,12 @@ function Preview({ parcel, pieces, roads = null }) {
       <polygon points={outline.map(([x, y]) => `${sx(x)},${sy(y)}`).join(' ')} fill="#f1f5f9" stroke="#0f172a" strokeWidth="1.2" strokeDasharray="4 3" />
       {roadRings.map((r, i) => (
         <polygon key={`road${i}`} points={r.map(([x, y]) => `${sx(x)},${sy(y)}`).join(' ')} fill="#94a3b8" fillOpacity={0.8} stroke="none" />
+      ))}
+      {greens.map((g, i) => (
+        <polygon key={`g${i}`} points={g.map(project).map(([x, y]) => `${sx(x)},${sy(y)}`).join(' ')} fill="#15803d" fillOpacity={0.75} stroke="#14532d" strokeWidth="0.8" />
+      ))}
+      {avenueRings.map((r, i) => (
+        <polygon key={`av${i}`} points={r.map(([x, y]) => `${sx(x)},${sy(y)}`).join(' ')} fill="#475569" fillOpacity={0.9} stroke="none" />
       ))}
       {rings.map((r, i) => {
         const cx = r.reduce((a, p) => a + p[0], 0) / r.length;
@@ -86,6 +96,8 @@ export default function MorcellementModal({ parcel, onClose, onConfirm }) {
   const [dimW, setDimW] = useState('20');
   const [dimL, setDimL] = useState('30');
   const [roadW, setRoadW] = useState('8');
+  const [avenueW, setAvenueW] = useState('15');
+  const [reserveGreen, setReserveGreen] = useState(true);
   const [edgeAccess, setEdgeAccess] = useState(false);
   const [keepParent, setKeepParent] = useState(true);
   const lot = parcel.properties?.lotNumber || parcel.id;
@@ -100,15 +112,25 @@ export default function MorcellementModal({ parcel, onClose, onConfirm }) {
     if (!(w > 0 && l > 0)) return { pieces: [], areaM2, error: 'Indiquez la largeur et la longueur des lots.' };
     if (w * l < MIN_LOT_M2) return { pieces: [], areaM2, error: `Un lot de ${w} × ${l} m fait moins de ${MIN_LOT_M2} m² : la loi l’interdit (arrêté n° 0022 du 20 février 2025).` };
     const ring = parcel.geometry.coordinates[0].slice(0, -1).map(([lng, lat]) => [lat, lng]);
-    const sub = autoSubdivide(ring, { lotW: w, lotL: l, roadW: Number(String(roadW).replace(',', '.')) || 0, perBlock: 10, edgeAccess });
+    const sub = autoSubdivide(ring, {
+      lotW: w,
+      lotL: l,
+      roadW: Number(String(roadW).replace(',', '.')) || 0,
+      avenueW: Number(String(avenueW).replace(',', '.')) || 0,
+      perBlock: 10,
+      edgeAccess,
+      openPct: reserveGreen ? 30 : 0
+    });
     if (!sub || !sub.lots.length) return { pieces: [], areaM2, error: `Aucun lot de ${w} × ${l} m ne tient dans la parcelle avec ses voies d’accès.` };
     return {
       areaM2,
       roads: sub.roads,
+      avenues: sub.avenues,
+      greens: sub.greens,
       stats: sub.stats,
       pieces: sub.lots.map((r) => ({ geometry: { type: 'Polygon', coordinates: [r] }, areaM2: w * l }))
     };
-  }, [parcel, mode, lotHa, count, remainder, direction, dimW, dimL, roadW, edgeAccess]);
+  }, [parcel, mode, lotHa, count, remainder, direction, dimW, dimL, roadW, avenueW, reserveGreen, edgeAccess]);
   const total = formatArea(result.areaM2);
   const rest = mode === 'size' ? result.areaM2 - Math.floor(result.areaM2 / (Number(String(lotHa).replace(',', '.')) * 10000 || 1)) * Number(String(lotHa).replace(',', '.')) * 10000 : 0;
 
@@ -164,11 +186,12 @@ export default function MorcellementModal({ parcel, onClose, onConfirm }) {
                   );
                 })}
               </div>
-              <div className="grid grid-cols-3 gap-2">
+              <div className="grid grid-cols-4 gap-2">
                 {[
                   ['Largeur', dimW, setDimW],
                   ['Longueur', dimL, setDimL],
-                  ['Voies', roadW, setRoadW]
+                  ['Rues', roadW, setRoadW],
+                  ['Avenue', avenueW, setAvenueW]
                 ].map(([label, value, set]) => (
                   <label key={label} className="block">
                     <span className="block text-[11.5px] font-medium text-slate-600 mb-1">{label}</span>
@@ -180,6 +203,10 @@ export default function MorcellementModal({ parcel, onClose, onConfirm }) {
                 ))}
               </div>
               <label className="flex items-start gap-2 text-[12.5px] text-slate-700">
+                <input type="checkbox" checked={reserveGreen} onChange={(e) => setReserveGreen(e.target.checked)} className="w-4 h-4 mt-0.5" />
+                Réserver un espace vert au centre pour avoir 30 % d’espaces libres (voirie, verdure, équipements)
+              </label>
+              <label className="flex items-start gap-2 text-[12.5px] text-slate-700">
                 <input type="checkbox" checked={edgeAccess} onChange={(e) => setEdgeAccess(e.target.checked)} className="w-4 h-4 mt-0.5" />
                 Les bords de la parcelle longent déjà une route : les lots du bord peuvent donner dessus
               </label>
@@ -189,8 +216,17 @@ export default function MorcellementModal({ parcel, onClose, onConfirm }) {
               </label>
               {result.stats && (
                 <div className="rounded-lg bg-slate-50 border border-slate-200 px-3 py-2 text-[12.5px] text-slate-700 space-y-0.5">
-                  <div className="flex justify-between"><span>Voies d’accès</span><span className="tabular-nums">{formatArea(result.stats.roadAreaM2).m2}</span></div>
-                  <div className="flex justify-between"><span>Reste non loti</span><span className="tabular-nums">{formatArea(result.stats.leftoverM2).m2}</span></div>
+                  {result.stats.avenueAreaM2 > 0 && (
+                    <div className="flex justify-between"><span>Avenue</span><span className="tabular-nums">{formatArea(result.stats.avenueAreaM2).m2}</span></div>
+                  )}
+                  <div className="flex justify-between"><span>Rues</span><span className="tabular-nums">{formatArea(result.stats.streetAreaM2).m2}</span></div>
+                  <div className="flex justify-between"><span>Espaces verts et équipements (reste)</span><span className="tabular-nums">{formatArea(result.stats.leftoverM2).m2}</span></div>
+                  <UrbanNorms
+                    stats={result.stats}
+                    roadW={Number(String(roadW).replace(',', '.')) || 0}
+                    avenueW={Number(String(avenueW).replace(',', '.')) || 0}
+                    lotM2={Number(String(dimW).replace(',', '.')) * Number(String(dimL).replace(',', '.'))}
+                  />
                 </div>
               )}
             </div>
@@ -270,7 +306,7 @@ export default function MorcellementModal({ parcel, onClose, onConfirm }) {
           </fieldset>
           )}
 
-          <Preview parcel={parcel} pieces={result.pieces} roads={result.roads || null} />
+          <Preview parcel={parcel} pieces={result.pieces} roads={result.roads || null} avenues={result.avenues || null} greens={result.greens || []} />
 
           {result.error ? (
             <p className="text-[12.5px] rounded-lg px-3 py-2 bg-rose-50 text-rose-800">{result.error}</p>

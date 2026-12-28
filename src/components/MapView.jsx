@@ -655,7 +655,7 @@ export default function MapView({
   // The preview no longer matches once the area or the sizes change: it is cleared
   useEffect(() => {
     setSubdivision(null);
-  }, [measurePoints, measureSettings.lotWidthM, measureSettings.lotLengthM, measureSettings.roadWidthM, measureSettings.lotsPerBlock, measureSettings.edgeAccess]);
+  }, [measurePoints, measureSettings.lotWidthM, measureSettings.lotLengthM, measureSettings.roadWidthM, measureSettings.avenueWidthM, measureSettings.reserveGreen, measureSettings.lotsPerBlock, measureSettings.edgeAccess]);
   const toolbarRef = useRef(null);
   const [showConcession, setShowConcession] = useState(true);
   const [showConcessionBornes, setShowConcessionBornes] = useState(false);
@@ -2527,6 +2527,8 @@ export default function MapView({
                   lotW: measureSettings.lotWidthM,
                   lotL: measureSettings.lotLengthM,
                   roadW: measureSettings.roadWidthM ?? 8,
+                  avenueW: measureSettings.avenueWidthM ?? 15,
+                  openPct: measureSettings.reserveGreen === false ? 0 : 30,
                   perBlock: measureSettings.lotsPerBlock ?? 10,
                   edgeAccess: !!measureSettings.edgeAccess
                 })
