@@ -124,6 +124,84 @@ function FollowView({ user, target, distance }) {
   return null;
 }
 
+const isInstalled = () => window.matchMedia?.('(display-mode: standalone)').matches || window.navigator.standalone === true;
+const isIOS = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+
+/** Offer to install the tool as its own app « Bornes » (home-screen icon, opens straight here) */
+function InstallCard() {
+  const [hidden, setHidden] = useState(() => {
+    if (isInstalled()) return true;
+    try {
+      return localStorage.getItem('geocadastre_bornes_install_hidden') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const [showSteps, setShowSteps] = useState(false);
+  if (hidden) return null;
+  const hide = () => {
+    setHidden(true);
+    try {
+      localStorage.setItem('geocadastre_bornes_install_hidden', '1');
+    } catch {
+      // Storage unavailable
+    }
+  };
+  const install = async () => {
+    // The tool must be on its own address (…/?bornes) to be installed as the « Bornes » app
+    if (!new URLSearchParams(window.location.search).has('bornes')) {
+      window.location.href = './?bornes';
+      return;
+    }
+    const prompt = window.__installPrompt;
+    if (prompt) {
+      prompt.prompt();
+      const choice = await prompt.userChoice.catch(() => null);
+      window.__installPrompt = null;
+      if (choice?.outcome === 'accepted') hide();
+      return;
+    }
+    setShowSteps(true);
+  };
+  const ios = isIOS();
+  return (
+    <div className="mx-4 mb-3 rounded-xl bg-emerald-600/15 border border-emerald-500/40 p-3.5">
+      <div className="flex items-start gap-3">
+        <img src="./pwa-192x192.png" alt="" className="w-11 h-11 rounded-xl flex-shrink-0" />
+        <div className="flex-1 min-w-0">
+          <div className="font-bold text-[14px]">Installer l’app « Bornes »</div>
+          <div className="text-[12.5px] text-slate-300">Une icône sur l’écran d’accueil, qui s’ouvre directement ici, en plein écran, même sans réseau.</div>
+        </div>
+        <button type="button" onClick={hide} aria-label="Ne plus proposer" className="w-8 h-8 -mr-1 -mt-1 rounded-full hover:bg-white/10 flex items-center justify-center flex-shrink-0">
+          <X className="w-4 h-4 text-slate-400" />
+        </button>
+      </div>
+      {showSteps ? (
+        <ol className="list-decimal pl-5 mt-2.5 space-y-1 text-[12.5px] text-slate-200">
+          {ios ? (
+            <>
+              <li>Ouvrez cette page dans Safari.</li>
+              <li>Touchez le bouton Partager (carré avec une flèche vers le haut).</li>
+              <li>Choisissez « Sur l’écran d’accueil », puis « Ajouter ».</li>
+              <li>Ouvrez l’app « Bornes » depuis l’écran d’accueil et autorisez la position.</li>
+            </>
+          ) : (
+            <>
+              <li>Touchez le menu ⋮ du navigateur.</li>
+              <li>Choisissez « Installer l’application » ou « Ajouter à l’écran d’accueil ».</li>
+              <li>Ouvrez l’app « Bornes » depuis l’écran d’accueil.</li>
+            </>
+          )}
+        </ol>
+      ) : (
+        <button type="button" onClick={install} className="mt-2.5 w-full h-10 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[13.5px] font-bold">
+          Installer
+        </button>
+      )}
+    </div>
+  );
+}
+
 function ParcelSearch({ parcels, onPick, onClose }) {
   const [q, setQ] = useState('');
   const results = useMemo(() => {
@@ -156,6 +234,7 @@ function ParcelSearch({ parcels, onPick, onClose }) {
           />
         </label>
       </div>
+      <InstallCard />
       <ul className="flex-1 overflow-y-auto px-4 pb-6 space-y-2">
         {results.length === 0 && <li className="text-slate-400 text-[14px] text-center py-8">Aucune parcelle trouvée.</li>}
         {results.map((p) => (
