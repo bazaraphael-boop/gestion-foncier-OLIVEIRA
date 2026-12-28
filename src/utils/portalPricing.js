@@ -30,7 +30,7 @@ export const DEFAULT_PORTAL_SETTINGS = {
   // Areas drawn by the admin for the portal: [{ id, name, status, geometry: Polygon }]
   // (key kept from the first version, when every area was « occupé »)
   occupied: [],
-  // Registry parcels marked « Occupé », kept in step by the admin app: [{ id, geometry }]
+  // No longer used (registry parcels are never published); emptied by the admin app
   occupiedParcels: []
 };
 
@@ -89,15 +89,10 @@ export const PORTAL_STATUS = {
 };
 const statusOf = (s) => (PORTAL_STATUS[s] ? s : 'occupe');
 
-/** Every area shown on the portal: drawn by the admin (any status) + registry parcels marked « Occupé » */
+/** Every area shown on the portal: the zones drawn by the admin for it (any status) */
 export function allPortalAreas(settings) {
-  const s = settings || {};
-  const drawn = (s.occupied || []).map((o) => ({ ...o, status: statusOf(o.status) }));
-  const imported = new Set(drawn.map((o) => o.sourceId).filter(Boolean));
-  const parcels = (s.occupiedParcels || [])
-    .filter((p) => !imported.has(p.id))
-    .map((p) => ({ id: `parcel_${p.id}`, name: '', status: 'occupe', geometry: p.geometry }));
-  return [...drawn, ...parcels];
+  // Only the areas drawn for the portal: clients' parcels from the registry are never shown
+  return ((settings || {}).occupied || []).filter((o) => !o.sourceId).map((o) => ({ ...o, status: statusOf(o.status) }));
 }
 /** Kept for older calls */
 export const allOccupied = allPortalAreas;
