@@ -2,7 +2,7 @@ import React, { useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Marker, Polygon, Polyline, Tooltip, useMapEvents } from 'react-leaflet';
 import L from 'leaflet';
-import { Ruler, X, Undo2, Trash2, Printer, Plus, Info, FileDown, Loader2 } from 'lucide-react';
+import { Ruler, X, Undo2, Trash2, Printer, Plus, Info, FileDown, Loader2, Grid3x3 } from 'lucide-react';
 import { measurePoints, formatArea, formatMeters, ddToDms } from '../utils/geoUtils';
 import { useMeasureResults } from '../hooks/useMeasure';
 import { logActivity } from '../services/auditService';
@@ -46,7 +46,42 @@ const lengthLabelIcon = (text) =>
 
 /* ─────────────── Map layer (inside MapContainer) ─────────────── */
 
-export function MeasureLayer({ points, onChange }) {
+const toLatLngRing = (ring) => ring.map(([lng, lat]) => [lat, lng]);
+const roadPositions = (geometry) =>
+  geometry.type === 'Polygon' ? geometry.coordinates.map(toLatLngRing) : geometry.coordinates.map((poly) => poly.map(toLatLngRing));
+
+/** Preview of the automatic lotissement: roads in grey, lots outlined and numbered */
+function SubdivisionPreview({ subdivision }) {
+  if (!subdivision) return null;
+  const showNumbers = subdivision.lots.length <= 150;
+  return (
+    <>
+      {subdivision.roads && (
+        <Polygon
+          positions={roadPositions(subdivision.roads.geometry)}
+          interactive={false}
+          pathOptions={{ color: '#e2e8f0', weight: 1, fillColor: '#94a3b8', fillOpacity: 0.75 }}
+        />
+      )}
+      {subdivision.lots.map((ring, i) => (
+        <Polygon
+          key={i}
+          positions={toLatLngRing(ring)}
+          interactive={false}
+          pathOptions={{ color: '#ffffff', weight: 1.5, fillColor: '#22c55e', fillOpacity: 0.35 }}
+        >
+          {showNumbers && (
+            <Tooltip permanent direction="center" className="zone-name-label" opacity={0.85}>
+              {i + 1}
+            </Tooltip>
+          )}
+        </Polygon>
+      ))}
+    </>
+  );
+}
+
+export function MeasureLayer({ points, onChange, subdivision }) {
   useMapEvents({
     click(e) {
       onChange([...points, [e.latlng.lat, e.latlng.lng]]);
@@ -58,6 +93,7 @@ export function MeasureLayer({ points, onChange }) {
 
   return (
     <>
+      <SubdivisionPreview subdivision={subdivision} />
       {closed ? (
         <Polygon
           positions={points}
@@ -138,7 +174,7 @@ function ResultRow({ label, value, strong = false }) {
   );
 }
 
-export function MeasurePanel({ points, settings, onSettingsChange, onUndo, onClear, onClose, onPrint, onCreateParcel, canCreateParcel }) {
+export function MeasurePanel({ points, settings, onSettingsChange, onUndo, onClear, onClose, onPrint, onCreateParcel, canCreateParcel, subdivision, onSubdivide, onClearSubdivision, onCreateLots, isSubdividing }) {
   const { measure, quota, pricing } = useMeasureResults(points, settings);
   const closed = points.length >= 3;
   const area = formatArea(measure.areaM2);
@@ -224,6 +260,61 @@ export function MeasurePanel({ points, settings, onSettingsChange, onUndo, onCle
                 Estimation par surface : la forme du terrain peut réduire le nombre réel de lots.
               </p>
             </section>
+
+            {/* Automatic lotissement: lots and roads drawn on the map */}
+            {onSubdivide && !measure.crossing && (
+              <section className="pt-3 border-t border-slate-100 space-y-2.5">
+                <h3 className="text-[13px] font-semibold text-slate-900">Lotissement automatique</h3>
+                <p className="text-[11.5px] text-slate-500">
+                  Lots de {nf(Number(settings.lotWidthM) || 0)} × {nf(Number(settings.lotLengthM) || 0)} m, deux rangées dos à dos entre deux voies : chaque lot donne sur une voie.
+                </p>
+                <div className="grid grid-cols-2 gap-2">
+                  <NumberField label="Largeur des voies" suffix="m" value={settings.roadWidthM ?? 8} onChange={set('roadWidthM')} />
+                  <NumberField label="Lots entre 2 voies transversales" value={settings.lotsPerBlock ?? 10} onChange={set('lotsPerBlock')} min={1} />
+                </div>
+                <label className="flex items-start gap-2 text-[12px] text-slate-700 cursor-pointer">
+                  <input type="checkbox" checked={!!settings.edgeAccess} onChange={(e) => set('edgeAccess')(e.target.checked)} className="w-4 h-4 mt-0.5" />
+                  <span>Les bords de la zone longent déjà une route : les lots du bord peuvent donner dessus</span>
+                </label>
+                <button
+                  onClick={onSubdivide}
+                  disabled={isSubdividing}
+                  className="w-full h-10 px-3 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-[13px] font-semibold flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
+                >
+                  {isSubdividing ? <Loader2 className="w-4 h-4 animate-spin" /> : <Grid3x3 className="w-4 h-4" />}
+                  {subdivision ? 'Recalculer le lotissement' : 'Tracer les lots et la voirie'}
+                </button>
+                {subdivision && (
+                  <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2.5 space-y-0.5">
+                    <div className="flex items-baseline justify-between">
+                      <span className="text-[13px] text-emerald-900">Lots tracés</span>
+                      <span className="text-[22px] font-semibold text-emerald-900 tabular-nums leading-none">{nf(subdivision.stats.lots)}</span>
+                    </div>
+                    <ResultRow label="Voirie" value={`${formatArea(subdivision.stats.roadAreaM2).m2} (${nf(subdivision.stats.roadPct, 1)} %)`} />
+                    <ResultRow label="Reste non loti (bords, angles)" value={formatArea(subdivision.stats.leftoverM2).m2} />
+                    {subdivision.stats.lots === 0 && (
+                      <p className="text-[12px] text-rose-700">Aucun lot entier ne tient dans la zone : réduisez la taille des lots ou des voies.</p>
+                    )}
+                    <div className="flex gap-2 pt-1.5">
+                      <button
+                        onClick={onClearSubdivision}
+                        className="h-9 px-3 bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 rounded-lg text-[12.5px] font-medium cursor-pointer"
+                      >
+                        Effacer le tracé
+                      </button>
+                      {onCreateLots && subdivision.stats.lots > 0 && (
+                        <button
+                          onClick={onCreateLots}
+                          className="flex-1 h-9 px-3 bg-brand-700 hover:bg-brand-800 text-white rounded-lg text-[12.5px] font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
+                        >
+                          <Plus className="w-4 h-4" /> Créer les {nf(subdivision.stats.lots)} parcelles
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </section>
+            )}
 
             {/* Price estimate */}
             <section className="pt-3 border-t border-slate-100 space-y-2.5">
