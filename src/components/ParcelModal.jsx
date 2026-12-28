@@ -820,21 +820,11 @@ export default function ParcelModal({ parcel, onClose, onUpdateParcel, onDeleteP
 
               {/* Bornes */}
               <section className="px-5 py-4 space-y-2.5">
-                <div className="flex justify-between items-center">
-                  <h3 className="text-[13px] font-semibold text-slate-900 flex items-center gap-1.5">
+                <div className="flex justify-between items-center gap-2">
+                  <h3 className="text-[13px] font-semibold text-slate-900 flex items-center gap-1.5 whitespace-nowrap">
                     <MapPin className="w-4 h-4 text-orange-600" /> Bornes GPS ({bornes.length})
                   </h3>
-                  <div className="flex gap-1">
-                    {onFindBornes && bornes.length >= 3 && (
-                      <button
-                        onClick={onFindBornes}
-                        className="h-7 px-2.5 text-[12px] bg-emerald-600 hover:bg-emerald-700 text-white rounded-md flex items-center gap-1 font-semibold cursor-pointer"
-                        title="Se laisser guider jusqu'aux bornes sur le terrain"
-                      >
-                        <Navigation className="w-3.5 h-3.5" />
-                        <span>Aller aux bornes</span>
-                      </button>
-                    )}
+                  <div className="flex gap-1 flex-shrink-0">
                     <button
                       onClick={handleCopyCSV}
                       className="h-7 px-2 text-[12px] text-slate-600 hover:bg-slate-100 hover:text-slate-900 rounded-md flex items-center gap-1 font-medium cursor-pointer"
@@ -873,6 +863,15 @@ export default function ParcelModal({ parcel, onClose, onUpdateParcel, onDeleteP
                     </tbody>
                   </table>
                 </div>
+                {onFindBornes && bornes.length >= 3 && (
+                  <button
+                    onClick={onFindBornes}
+                    className="w-full h-10 px-3 text-[13px] bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg flex items-center justify-center gap-1.5 font-semibold cursor-pointer whitespace-nowrap"
+                    title="Se laisser guider jusqu'aux bornes sur le terrain"
+                  >
+                    <Navigation className="w-4 h-4" /> Aller aux bornes sur le terrain
+                  </button>
+                )}
               </section>
             </>
           ) : (
@@ -1052,31 +1051,33 @@ export default function ParcelModal({ parcel, onClose, onUpdateParcel, onDeleteP
           <div className="px-5 py-3 border-t border-slate-200 flex gap-2 flex-shrink-0 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
             <button
               onClick={() => setIsEditing(true)}
-              className="flex-1 h-10 px-4 bg-brand-700 hover:bg-brand-800 text-white font-semibold rounded-lg text-[13px] flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+              className="flex-1 min-w-0 h-10 px-4 bg-brand-700 hover:bg-brand-800 text-white font-semibold rounded-lg text-[13px] flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
             >
               <Edit3 className="w-4 h-4" /> Modifier
             </button>
             <button
               onClick={() => setShowReleve(true)}
-              className="h-10 px-3.5 bg-white border border-slate-200 hover:bg-slate-50 text-slate-800 font-medium rounded-lg text-[13px] flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+              className="h-10 px-3 bg-white border border-slate-200 hover:bg-slate-50 text-slate-800 font-medium rounded-lg text-[13px] flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap flex-shrink-0"
               title="Relevé parcellaire officiel (PDF, QR code, plans)"
+              aria-label="Relevé PDF"
             >
-              <Printer className="w-4 h-4 text-slate-500" /> Relevé PDF
+              <Printer className="w-4 h-4 text-slate-500" /> <span className="hidden min-[380px]:inline">Relevé PDF</span>
             </button>
             {!isArpenteur && onSplitParcel && areaInfo.hectares >= 1 && (
               <button
                 onClick={() => setShowSplit(true)}
-                className="h-10 px-3 bg-white border border-slate-200 hover:bg-slate-50 text-slate-800 font-medium rounded-lg text-[13px] flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                className="h-10 px-3 bg-white border border-slate-200 hover:bg-slate-50 text-slate-800 font-medium rounded-lg text-[13px] flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap flex-shrink-0"
                 title="Diviser la parcelle en plusieurs lots (1 ha, 2 ha… ou lots égaux)"
+                aria-label="Morceler"
               >
-                <Scissors className="w-4 h-4 text-slate-500" /> Morceler
+                <Scissors className="w-4 h-4 text-slate-500" /> <span className="hidden sm:inline">Morceler</span>
               </button>
             )}
             {!isArpenteur && (
               <button
                 onClick={() => setShowDeleteConfirm(true)}
                 aria-label="Supprimer la parcelle"
-                className="h-10 w-10 flex items-center justify-center text-slate-500 hover:text-rose-700 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer"
+                className="h-10 w-10 flex-shrink-0 flex items-center justify-center text-slate-500 hover:text-rose-700 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer"
                 title="Supprimer la parcelle"
               >
                 <Trash2 className="w-4 h-4" />
