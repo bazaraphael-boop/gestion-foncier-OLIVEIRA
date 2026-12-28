@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useRef, lazy, Suspense } from 'react';
+import React, { useState, useEffect, useMemo, useRef, useCallback, lazy, Suspense } from 'react';
 import Navbar from './components/Navbar';
 import ClientNavbar from './components/ClientNavbar';
 import Dashboard from './components/Dashboard';
@@ -49,6 +49,7 @@ import { getCurrentSession, onSessionChange, logout, getMfaFactor } from './serv
 import { logActivity, clearLocalAuditLogs } from './services/auditService';
 import { useShareSurveyorPosition, useLiveSurveyors } from './hooks/useSurveyorTracking';
 import { useZones } from './hooks/useZones';
+import { fetchPortalOccupied, syncOccupiedParcels } from './services/portalService';
 import { sanitizeParcels } from './utils/parcelSafety';
 import { useOnlineStatus } from './utils/offlineTiles';
 import { getSurveyorName, saveSurveyorName } from './utils/surveyorDevice';
@@ -154,6 +155,7 @@ export default function App() {
   const [isCadastreBatchOpen, setIsCadastreBatchOpen] = useState(false);
   const [isZoneManagerOpen, setIsZoneManagerOpen] = useState(false);
   const [isPortalAdminOpen, setIsPortalAdminOpen] = useState(false);
+  const [portalOccupied, setPortalOccupied] = useState([]); // occupied areas drawn for the client portal, shown on the admin map
   const [portalAdminTab, setPortalAdminTab] = useState('link');
   const [drawingForOccupied, setDrawingForOccupied] = useState(false); // trace started from "Portail client → Zones occupées"
   const [occupiedDraftPoints, setOccupiedDraftPoints] = useState(null); // [[lat, lng]] of that trace
@@ -366,6 +368,27 @@ export default function App() {
   const isClientRole = session?.role === 'client';
   const isArpenteur = session?.role === 'arpenteur';
   const isAdmin = session?.role === 'admin';
+
+  // Client portal: occupied areas drawn by the admin are also shown on the admin map
+  const refreshPortalOccupied = useCallback(() => {
+    if (!isAdmin) return;
+    fetchPortalOccupied().then(setPortalOccupied).catch(() => {});
+  }, [isAdmin]);
+  useEffect(() => {
+    refreshPortalOccupied();
+  }, [refreshPortalOccupied]);
+
+  // Client portal: parcels marked « Occupé » in the registry appear there automatically (outline only).
+  // Written by the admin a few seconds after a change; nothing is sent when the list is unchanged.
+  useEffect(() => {
+    if (!isAdmin) return undefined;
+    const t = setTimeout(() => {
+      syncOccupiedParcels([...(globalParcels || []), ...(isetechParcels || [])]).catch((err) =>
+        console.warn('Portail client : parcelles occupées non synchronisées :', err.message)
+      );
+    }, 3000);
+    return () => clearTimeout(t);
+  }, [isAdmin, globalParcels, isetechParcels]);
 
   // Live tracking: the arpenteur's real GPS position is sent while it is on (nothing is shown to him),
   // the admin follows it on the map
@@ -1080,6 +1103,7 @@ La modification reste visible sur cet appareil mais n'est pas partagée.`);
           <MapView
             concessionPolygon={concessionPolygon}
             subZones={zones}
+            portalOccupied={isAdmin ? portalOccupied : []}
             drawingForZone={drawingForZone}
             drawingForOccupied={drawingForOccupied}
             onCreateOccupiedFromPoints={
@@ -1309,6 +1333,7 @@ La modification reste visible sur cet appareil mais n'est pas partagée.`);
                 setIsPortalAdminOpen(false);
                 setOccupiedDraftPoints(null);
                 setPortalAdminTab('link');
+                refreshPortalOccupied();
               }}
               initialTab={portalAdminTab}
               occupiedDraftPoints={occupiedDraftPoints}

@@ -207,6 +207,37 @@ export async function uploadPortalMedia(placeId, file, checked, { keepPng = fals
   return { path, type: checked.type, duration: checked.duration };
 }
 
+/** Drawn occupied areas, for the admin map; [] when unavailable */
+export async function fetchPortalOccupied() {
+  const client = getSupabaseInstance();
+  if (!client) return [];
+  const { data, error } = await client.from('portal_settings').select('data').eq('id', 1).maybeSingle();
+  if (error) return [];
+  return mergeSettings(data?.data).occupied;
+}
+
+const roundRing = (geometry) => ({
+  type: 'Polygon',
+  coordinates: geometry.coordinates.map((ring) => ring.map(([lng, lat]) => [Math.round(lng * 1e7) / 1e7, Math.round(lat * 1e7) / 1e7]))
+});
+
+/**
+ * Keeps the portal's list of occupied parcels equal to the registry (parcels marked « Occupé »):
+ * geometry only, never the owner or the lot number. Writes only when something changed.
+ */
+export async function syncOccupiedParcels(parcels) {
+  const client = getSupabaseInstance();
+  if (!client) return;
+  const list = parcels
+    .filter((p) => p?.properties?.status === 'occupe' && p.geometry?.type === 'Polygon')
+    .map((p) => ({ id: String(p.id), geometry: roundRing(p.geometry) }))
+    .sort((a, b) => a.id.localeCompare(b.id));
+  const { data, error } = await client.from('portal_settings').select('data').eq('id', 1).maybeSingle();
+  if (error) return;
+  if (JSON.stringify(data?.data?.occupiedParcels || []) === JSON.stringify(list)) return;
+  await savePortalSettings({ occupiedParcels: list });
+}
+
 export function portalLink() {
   const { origin, pathname } = window.location;
   return `${origin}${pathname}?portail`;
