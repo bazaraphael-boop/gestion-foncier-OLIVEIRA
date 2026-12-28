@@ -622,6 +622,31 @@ export default function MapView({
   // "Latte" measuring tool (Admin & Arpenteur)
   const [isMeasuring, setIsMeasuring] = useState(false);
   const [measurePoints, setMeasurePoints] = useState([]);
+  // Parcels drawn from the largest to the smallest: a lot inside a big parcel (a morcellement, a
+  // sub-parcel) is drawn above it and receives the click
+  const parcelsBySize = useMemo(() => {
+    const areaOf = (p) => {
+      const stored = Number(p?.properties?.areaSqM);
+      if (Number.isFinite(stored) && stored > 0) return stored;
+      try {
+        return calculateArea(p).sqMeters;
+      } catch {
+        return 0;
+      }
+    };
+    return [...(parcels || [])].filter(Boolean).sort((a, b) => areaOf(b) - areaOf(a));
+  }, [parcels]);
+  const parcelLayers = useRef(new Map());
+  // A parcel added later is drawn last: the drawing order is set again from the largest to the smallest
+  useEffect(() => {
+    parcelsBySize.forEach((p) => {
+      try {
+        parcelLayers.current.get(p.id)?.bringToFront();
+      } catch {
+        // Layer not on the map yet
+      }
+    });
+  }, [parcelsBySize]);
   // Automatic lotissement of the measured area: preview until the admin creates the parcels
   const [subdivision, setSubdivision] = useState(null);
   const [isSubdividing, setIsSubdividing] = useState(false);
@@ -2228,8 +2253,8 @@ export default function MapView({
           </React.Fragment>
         ))}
 
-        {/* Inner Parcels & Sub-parcels */}
-        {parcels.map((parcel) => {
+        {/* Inner Parcels & Sub-parcels: largest first, so a lot inside a big parcel stays on top and clickable */}
+        {parcelsBySize.map((parcel) => {
           if (!parcel || !parcel.id) return null;
           const isSingleSelected = selectedParcel && selectedParcel.id === parcel.id;
           const isMultiSelected = Array.isArray(selectedParcelIds) && selectedParcelIds.includes(parcel.id);
@@ -2245,6 +2270,10 @@ export default function MapView({
           return (
             <Polygon
               key={parcel.id}
+              ref={(layer) => {
+                if (layer) parcelLayers.current.set(parcel.id, layer);
+                else parcelLayers.current.delete(parcel.id);
+              }}
               positions={coords}
               interactive={!isDrawing && !isMeasuring}
               pathOptions={{
