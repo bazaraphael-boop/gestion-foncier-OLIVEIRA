@@ -4,6 +4,7 @@ import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { STATUS_COLORS, ddToDms, fetchElevation, calculateArea, measurePoints, parseDecimal, gridDistance, MIN_BORNE_GAP_M } from '../utils/geoUtils';
 import { COASTAL_ZONES, SEPARATION_LINES, getOceanZoneInfo } from '../utils/coastalZones';
+import { PORTAL_STATUS } from '../utils/portalPricing';
 import BorneMoveConfirmModal from './BorneMoveConfirmModal';
 import { MeasureLayer, MeasurePanel, MeasureSheet } from './MeasureTool';
 import { useMeasureSettings } from '../hooks/useMeasure';
@@ -1471,7 +1472,7 @@ export default function MapView({
             <div className="px-2.5 pt-1 pb-1 text-[11px] font-semibold text-slate-400">Calques</div>
             <LayerSwitch icon={Waves} label="Zonage littoral" detail="Bandes de distance à l'océan" checked={showOceanZones} onChange={setShowOceanZones} />
             {portalOccupied.length > 0 && (
-              <LayerSwitch icon={Store} label="Zones occupées (portail client)" detail={`${portalOccupied.length} zone(s) tracée(s) pour le portail`} checked={showPortalOccupied} onChange={setShowPortalOccupied} />
+              <LayerSwitch icon={Store} label="Zones du portail client" detail={`${portalOccupied.length} zone(s) tracée(s) pour le portail`} checked={showPortalOccupied} onChange={setShowPortalOccupied} />
             )}
             <LayerSwitch icon={Hexagon} label="Périmètre de la concession" detail="5 310 ha" checked={showConcession} onChange={setShowConcession} />
             {canViewAndInspectBornes && (
@@ -1879,7 +1880,7 @@ export default function MapView({
           <MapPanel title="Calques & légende" onClose={() => setOpenMapPanel(null)} className="absolute top-0 left-full ml-2 w-72 max-h-[calc(100dvh-160px)] overflow-y-auto">
             <LayerSwitch icon={Waves} label="Zonage littoral" detail="Bandes de distance à l'océan" checked={showOceanZones} onChange={setShowOceanZones} />
             {portalOccupied.length > 0 && (
-              <LayerSwitch icon={Store} label="Zones occupées (portail client)" detail={`${portalOccupied.length} zone(s) tracée(s) pour le portail`} checked={showPortalOccupied} onChange={setShowPortalOccupied} />
+              <LayerSwitch icon={Store} label="Zones du portail client" detail={`${portalOccupied.length} zone(s) tracée(s) pour le portail`} checked={showPortalOccupied} onChange={setShowPortalOccupied} />
             )}
             <LayerSwitch icon={Hexagon} label="Périmètre de la concession" detail="5 310 ha" checked={showConcession} onChange={setShowConcession} />
             {canViewAndInspectBornes && (
@@ -2083,11 +2084,17 @@ export default function MapView({
             key={`portal_${o.id}`}
             positions={o.geometry.coordinates[0].map(([lng, lat]) => [lat, lng])}
             interactive={false}
-            pathOptions={{ color: '#dc2626', weight: 2, dashArray: '6, 5', fillColor: '#dc2626', fillOpacity: 0.18 }}
+            pathOptions={{
+              color: PORTAL_STATUS[o.status]?.stroke || '#dc2626',
+              weight: 2,
+              dashArray: '6, 5',
+              fillColor: PORTAL_STATUS[o.status]?.color || '#dc2626',
+              fillOpacity: 0.18
+            }}
           >
             {!isDrawing && !isMeasuring && (
               <Tooltip permanent direction="center" className="zone-name-label" opacity={0.9}>
-                {o.name || 'Zone occupée'} · portail client
+                {o.name || PORTAL_STATUS[o.status]?.label || 'Zone occupée'} · portail client
               </Tooltip>
             )}
           </Polygon>

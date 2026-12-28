@@ -6,7 +6,7 @@ import * as turf from '@turf/turf';
 import { Loader2, WifiOff, X, Phone, MessageCircle, ChevronLeft, ChevronRight, ChevronsRight, MapPin, Hand, Info, Play, Maximize2 } from 'lucide-react';
 import { COASTAL_ZONES, OCEAN_COASTLINE_LEAFLET } from '../utils/coastalZones';
 import { fetchPortalData, mediaUrl } from '../services/portalService';
-import { estimateAt, formatUsd, pricedBands, PRICE_BANDS, allOccupied } from '../utils/portalPricing';
+import { estimateAt, formatUsd, pricedBands, PRICE_BANDS, allPortalAreas, PORTAL_STATUS } from '../utils/portalPricing';
 import PortalSplash from './PortalSplash';
 
 const SPLASH_MIN_MS = 900;
@@ -145,15 +145,15 @@ function MapLayers({ data, focusBand, pickedPoint, onPlace, baseLayer = 'satelli
           pathOptions={{ color: '#e9f542', weight: 2.5, fillColor: '#e9f542', fillOpacity: 0.25 }}
         />
       )}
-      {/* Areas already sold or occupied (drawn by the admin) */}
-      {allOccupied(data.settings).map((o) => (
+      {/* Areas of the portal: available (green), reserved (orange), occupied (red) */}
+      {allPortalAreas(data.settings).map((o) => (
         <Polygon
           key={o.id}
           positions={toLatLng(o.geometry.coordinates[0])}
           interactive={false}
-          pathOptions={{ color: '#ef4444', weight: 2, fillColor: '#dc2626', fillOpacity: 0.45 }}
+          pathOptions={{ color: PORTAL_STATUS[o.status].stroke, weight: 2, fillColor: PORTAL_STATUS[o.status].color, fillOpacity: o.status === 'disponible' ? 0.3 : 0.45 }}
         >
-          {o.name && o.name !== 'Parcelle occupée' && (
+          {o.name && !['Parcelle occupée', 'Zone occupée', 'Zone disponible', 'Zone réservée'].includes(o.name) && (
             <Tooltip permanent direction="center" className="zone-name-label" opacity={0.95}>
               {o.name}
             </Tooltip>
@@ -210,11 +210,20 @@ function MapOverlay({ data, focus, onFocusAll, pickedPoint, onPick, onPlace, onC
           <ClickToEstimate onPick={onPick} />
           <MapLayers data={data} focusBand={focus?.band} pickedPoint={pickedPoint} onPlace={onPlace} baseLayer={baseLayer} />
         </MapContainer>
-        {allOccupied(data.settings).length > 0 && (
-          <div className="absolute top-3 left-3 z-[1000] rounded-full bg-white shadow-lg h-10 px-3.5 flex items-center gap-2 text-[12.5px] font-bold text-slate-800">
-            <span className="w-3.5 h-3.5 rounded-sm bg-[#dc2626]/80 border-2 border-[#ef4444]" /> Déjà occupé
-          </div>
-        )}
+        {(() => {
+          const present = Object.keys(PORTAL_STATUS).filter((st) => allPortalAreas(data.settings).some((o) => o.status === st));
+          if (!present.length) return null;
+          return (
+            <div className="absolute top-3 left-3 z-[1000] rounded-2xl bg-white shadow-lg px-3 py-2 flex flex-col gap-1 text-[12px] font-bold text-slate-800">
+              {present.map((st) => (
+                <span key={st} className="flex items-center gap-2">
+                  <span className="w-3.5 h-3.5 rounded-sm border-2" style={{ background: `${PORTAL_STATUS[st].color}cc`, borderColor: PORTAL_STATUS[st].stroke }} />
+                  {PORTAL_STATUS[st].label}
+                </span>
+              ))}
+            </div>
+          );
+        })()}
         <div className="absolute top-3 right-3 z-[1000] flex rounded-full bg-white shadow-lg p-1" role="group" aria-label="Fond de carte">
           {Object.entries(BASE_LAYERS).map(([id, { label }]) => (
             <button
@@ -401,15 +410,28 @@ function EstimateSheet({ estimate, settings, onClose }) {
             </div>
             {zoneName && <div className="text-[12.5px] text-white/85 mt-1">{zoneName}</div>}
           </div>
-          {estimate.occupied ? (
+          {estimate.area?.status === 'occupe' ? (
             <div className="rounded-xl bg-rose-50 border-2 border-rose-200 p-4">
               <div className="font-extrabold uppercase text-[16px] text-rose-700">Déjà occupé</div>
               <p className="text-[13px] text-rose-900 mt-1">
-                Ce terrain{estimate.occupied.name && estimate.occupied.name !== 'Zone occupée' && estimate.occupied.name !== 'Parcelle occupée' ? ` (${estimate.occupied.name})` : ''} n’est plus disponible. Contactez-nous : nous vous proposerons les terrains libres les plus proches.
+                Ce terrain{estimate.area.name && !['Zone occupée', 'Parcelle occupée'].includes(estimate.area.name) ? ` (${estimate.area.name})` : ''} n’est plus disponible. Contactez-nous : nous vous proposerons les terrains libres les plus proches.
+              </p>
+            </div>
+          ) : estimate.area?.status === 'reserve' ? (
+            <div className="rounded-xl bg-amber-50 border-2 border-amber-200 p-4">
+              <div className="font-extrabold uppercase text-[16px] text-amber-700">Réservé</div>
+              <p className="text-[13px] text-amber-900 mt-1">
+                Ce terrain{estimate.area.name && estimate.area.name !== 'Zone réservée' ? ` (${estimate.area.name})` : ''} est réservé pour le moment. Contactez-nous pour savoir s’il se libère ou pour un terrain voisin.
               </p>
             </div>
           ) : (
           <div className="space-y-2">
+            {estimate.area?.status === 'disponible' && (
+              <div className="rounded-xl bg-emerald-50 border-2 border-emerald-200 px-3 py-2.5 flex items-center gap-2 text-emerald-800 font-extrabold uppercase text-[14px]">
+                <span className="w-3 h-3 rounded-full bg-emerald-600" /> Terrain disponible
+                {estimate.area.name && estimate.area.name !== 'Zone disponible' && <span className="normal-case font-semibold text-[12.5px] text-emerald-700">· {estimate.area.name}</span>}
+              </div>
+            )}
             {estimate.offers.map(({ format, price }) => (
               <div key={format.id} className="flex items-center gap-3 rounded-xl border-2 border-slate-200 px-3 py-2.5">
                 <span className="w-16 h-11 rounded-md bg-[#c9c9c9] text-white font-extrabold text-[17px] flex items-center justify-center flex-shrink-0">{format.label}</span>

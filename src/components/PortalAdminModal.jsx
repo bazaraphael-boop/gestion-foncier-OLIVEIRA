@@ -14,7 +14,7 @@ import {
   MAX_MEDIA_PER_PLACE
 } from '../services/portalService';
 import { readPhotoMetadata, getDevicePosition } from '../services/photoService';
-import { PRICE_BANDS } from '../utils/portalPricing';
+import { PRICE_BANDS, PORTAL_STATUS } from '../utils/portalPricing';
 import { parseDecimal, calculateArea, hasCrossingSides } from '../utils/geoUtils';
 import { parseUtmList, utmToLatLng } from '../utils/utm';
 
@@ -489,6 +489,8 @@ function PlacesTab({ places, defaultPosition, onChanged }) {
     );
   }
 
+  const changeStatus = (id, st) => save(occupied.map((o) => (o.id === id ? { ...o, status: st } : o)));
+
   const remove = async (place) => {
     setError('');
     try {
@@ -558,7 +560,14 @@ const closeRing = (ring) => {
 };
 
 function OccupiedTab({ occupied, draftPoints, onStartDrawing, registryOccupied, onChanged }) {
+  const [status, setStatus] = useState('occupe');
   const [name, setName] = useState('Zone occupée');
+  const defaultName = { occupe: 'Zone occupée', reserve: 'Zone réservée', disponible: 'Zone disponible' };
+  const pickStatus = (st) => {
+    // The suggested name follows the status while the admin has not typed his own
+    if (Object.values(defaultName).includes(name)) setName(defaultName[st]);
+    setStatus(st);
+  };
   const [utmText, setUtmText] = useState('');
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState(null);
@@ -602,10 +611,10 @@ function OccupiedTab({ occupied, draftPoints, onStartDrawing, registryOccupied, 
 
   const addDraft = async () => {
     if (!check.ok) return;
-    const ok = await save([...occupied, { id: newOccupiedId(), name: name.trim().slice(0, 60) || 'Zone occupée', geometry: check.geometry }]);
+    const ok = await save([...occupied, { id: newOccupiedId(), name: name.trim().slice(0, 60) || defaultName[status], status, geometry: check.geometry }]);
     if (ok) {
       setUtmText('');
-      setMessage({ tone: 'ok', text: 'Zone occupée ajoutée : elle apparaît en rouge sur le portail.' });
+      setMessage({ tone: 'ok', text: `Zone ajoutée : elle apparaît en ${status === 'disponible' ? 'vert' : status === 'reserve' ? 'orange' : 'rouge'} sur le portail.` });
     }
   };
 
@@ -617,15 +626,30 @@ function OccupiedTab({ occupied, draftPoints, onStartDrawing, registryOccupied, 
   return (
     <div className="space-y-5">
       <p className="text-[13px] text-slate-600">
-        Les zones occupées s’affichent en rouge sur la carte du portail. Un client qui touche une zone occupée voit « Déjà occupé » au lieu
-        des prix. Seul le contour est publié : ni nom de propriétaire, ni numéro de lot.
+        Ces zones ne servent qu’au portail client. En vert, « Disponible » : le client voit les prix. En orange, « Réservé » et en rouge,
+        « Déjà occupé » : il voit que le terrain n’est pas libre. Seul le contour est publié : ni propriétaire, ni numéro de lot.
       </p>
 
       <section className="space-y-2 rounded-lg border border-slate-200 p-3">
-        <h3 className="text-[13px] font-semibold text-slate-800">Nouvelle zone occupée</h3>
+        <h3 className="text-[13px] font-semibold text-slate-800">Nouvelle zone</h3>
+        <div className="grid grid-cols-3 gap-1.5" role="radiogroup" aria-label="Statut affiché au client">
+          {Object.entries(PORTAL_STATUS).map(([st, meta]) => (
+            <button
+              key={st}
+              type="button"
+              role="radio"
+              aria-checked={status === st}
+              onClick={() => pickStatus(st)}
+              className={`h-10 rounded-lg border-2 text-[12.5px] font-bold flex items-center justify-center gap-1.5 ${status === st ? 'text-white' : 'bg-white text-slate-700 border-slate-200'}`}
+              style={status === st ? { background: meta.color, borderColor: meta.color } : undefined}
+            >
+              {meta.label === 'Déjà occupé' ? 'Occupé' : meta.label}
+            </button>
+          ))}
+        </div>
         <label className="block">
           <span className={labelClass}>Nom (affiché au client)</span>
-          <input value={name} onChange={(e) => setName(e.target.value)} maxLength={60} placeholder="Zone occupée, Lotissement vendu…" className={inputClass} />
+          <input value={name} onChange={(e) => setName(e.target.value)} maxLength={60} placeholder="Lotissement vendu, Phase 2…" className={inputClass} />
         </label>
         {draft.source === 'trace' ? (
           <p className="text-[12.5px] text-slate-700">Tracé sur la carte : {draft.ring.length} points.</p>
@@ -645,8 +669,8 @@ function OccupiedTab({ occupied, draftPoints, onStartDrawing, registryOccupied, 
         )}
         {check.text && <p className="text-[12px] text-rose-700">{check.text}</p>}
         {check.ok && <p className="text-[12px] text-emerald-800">Surface : {check.area.formattedHa} ({check.area.formattedSqM})</p>}
-        <button type="button" onClick={addDraft} disabled={!check.ok || busy} className="h-9 px-4 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[13px] font-semibold flex items-center gap-1.5 disabled:opacity-40">
-          {busy && <Loader2 className="w-4 h-4 animate-spin" />} Ajouter la zone occupée
+        <button type="button" onClick={addDraft} disabled={!check.ok || busy} className="h-9 px-4 rounded-lg text-white text-[13px] font-semibold flex items-center gap-1.5 disabled:opacity-40" style={{ background: PORTAL_STATUS[status].color }}>
+          {busy && <Loader2 className="w-4 h-4 animate-spin" />} Ajouter la zone « {PORTAL_STATUS[status].label} »
         </button>
       </section>
 
@@ -664,15 +688,28 @@ function OccupiedTab({ occupied, draftPoints, onStartDrawing, registryOccupied, 
       )}
 
       <section className="space-y-2">
-        <h3 className="text-[13px] font-semibold text-slate-800">Zones occupées publiées ({occupied.length})</h3>
+        <h3 className="text-[13px] font-semibold text-slate-800">Zones publiées sur le portail ({occupied.length})</h3>
         {occupied.length === 0 && <p className="text-[12.5px] text-slate-500">Aucune pour l’instant.</p>}
         {occupied.map((o) => (
           <div key={o.id} className="flex items-center gap-3 rounded-lg border border-slate-200 px-3 py-2">
-            <span className="w-3 h-3 rounded-sm bg-rose-600 flex-shrink-0" />
+            <span className="w-3 h-3 rounded-sm flex-shrink-0" style={{ background: PORTAL_STATUS[o.status || 'occupe']?.color || '#dc2626' }} />
             <div className="flex-1 min-w-0">
               <div className="text-[13px] font-medium text-slate-900 truncate">{o.name}</div>
               <div className="text-[11.5px] text-slate-500">{calculateArea(o.geometry).formattedHa}{o.sourceId ? ' · depuis le registre' : ''}</div>
             </div>
+            <select
+              value={PORTAL_STATUS[o.status] ? o.status : 'occupe'}
+              onChange={(e) => changeStatus(o.id, e.target.value)}
+              disabled={busy}
+              aria-label={`Statut de ${o.name}`}
+              className="h-8 px-1.5 rounded-md border border-slate-300 bg-white text-[12px] text-slate-800"
+            >
+              {Object.entries(PORTAL_STATUS).map(([st, meta]) => (
+                <option key={st} value={st}>
+                  {meta.label === 'Déjà occupé' ? 'Occupé' : meta.label}
+                </option>
+              ))}
+            </select>
             {confirmDelete === o.id ? (
               <div className="flex items-center gap-1.5">
                 <button type="button" onClick={() => remove(o.id)} disabled={busy} className="h-8 px-2.5 rounded-md bg-rose-600 text-white text-[12px] font-semibold">Retirer</button>
@@ -694,7 +731,7 @@ const TABS = [
   { id: 'link', label: 'Lien', Icon: Link2 },
   { id: 'prices', label: 'Tarifs et affiche', Icon: Tag },
   { id: 'places', label: 'Lieux', Icon: Images },
-  { id: 'occupied', label: 'Zones occupées', Icon: Ban }
+  { id: 'occupied', label: 'Zones du portail', Icon: Ban }
 ];
 
 export default function PortalAdminModal({ isOpen, onClose, defaultPosition, initialTab = 'link', occupiedDraftPoints, onStartOccupiedDrawing, registryOccupied = [] }) {
