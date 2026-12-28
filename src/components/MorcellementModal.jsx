@@ -56,7 +56,11 @@ function Preview({ parcel, pieces }) {
 
 export default function MorcellementModal({ parcel, onClose, onConfirm }) {
   const [mode, setMode] = useState('size');
-  const [lotHa, setLotHa] = useState('1');
+  // Starting size: 1 ha when the parcel holds at least two of them, else half of it
+  const [lotHa, setLotHa] = useState(() => {
+    const ha = (parcel ? splitParcel(parcel, { mode: 'count', count: 2 }).areaM2 : 0) / 10000;
+    return ha >= 2 ? '1' : String(Math.max(0.03, Math.floor((ha / 2) * 100) / 100)).replace('.', ',');
+  });
   const [count, setCount] = useState('2');
   const [remainder, setRemainder] = useState('merge');
   const [direction, setDirection] = useState('across');
@@ -103,7 +107,7 @@ export default function MorcellementModal({ parcel, onClose, onConfirm }) {
           {mode === 'size' ? (
             <div className="space-y-2">
               <label className="block">
-                <span className="block text-[12px] font-medium text-slate-600 mb-1">Superficie de chaque lot</span>
+                <span className="block text-[12px] font-medium text-slate-600 mb-1">Superficie de chaque lot (en hectares : 0,5 = 5 000 m²)</span>
                 <span className="flex items-center h-10 border border-slate-300 rounded-lg focus-within:border-brand-500">
                   <input
                     inputMode="decimal"
@@ -115,16 +119,19 @@ export default function MorcellementModal({ parcel, onClose, onConfirm }) {
                 </span>
               </label>
               <div className="flex gap-1.5 flex-wrap">
-                {['1', '2', '3', '5'].map((v) => (
-                  <button
-                    key={v}
-                    type="button"
-                    onClick={() => setLotHa(v)}
-                    className={`h-8 px-3 rounded-full text-[12.5px] font-semibold border ${String(lotHa) === v ? 'bg-brand-700 text-white border-brand-700' : 'bg-white text-slate-700 border-slate-300'}`}
-                  >
-                    {v} ha
-                  </button>
-                ))}
+                {/* Sizes that give at least two lots in this parcel: under 1 ha too */}
+                {['0,05', '0,1', '0,25', '0,5', '1', '2', '3', '5']
+                  .filter((v) => Number(v.replace(',', '.')) * 2 * 10000 <= result.areaM2 + 1)
+                  .map((v) => (
+                    <button
+                      key={v}
+                      type="button"
+                      onClick={() => setLotHa(v)}
+                      className={`h-8 px-3 rounded-full text-[12.5px] font-semibold border ${String(lotHa) === v ? 'bg-brand-700 text-white border-brand-700' : 'bg-white text-slate-700 border-slate-300'}`}
+                    >
+                      {Number(v.replace(',', '.')) < 1 ? `${(Number(v.replace(',', '.')) * 10000).toLocaleString('fr-FR')} m²` : `${v} ha`}
+                    </button>
+                  ))}
               </div>
               {rest >= 1 && (
                 <fieldset className="space-y-1.5">
