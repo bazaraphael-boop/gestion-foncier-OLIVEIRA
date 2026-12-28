@@ -28,6 +28,7 @@ import {
   ShieldCheck,
   Plus,
   Waves,
+  Navigation
 } from 'lucide-react';
 
 const todayIso = () => {
@@ -43,7 +44,7 @@ function releveIssuedOnText(parcel) {
   return `${d}/${m}/${y}`;
 }
 
-export default function ParcelModal({ parcel, onClose, onUpdateParcel, onDeleteParcel, isVisitorMode, isArpenteur, concessionPolygon }) {
+export default function ParcelModal({ parcel, onClose, onUpdateParcel, onDeleteParcel, isVisitorMode, isArpenteur, concessionPolygon, onFindBornes }) {
   const [isEditing, setIsEditing] = useState(false);
   const [showReleve, setShowReleve] = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
@@ -821,6 +822,16 @@ export default function ParcelModal({ parcel, onClose, onUpdateParcel, onDeleteP
                     <MapPin className="w-4 h-4 text-orange-600" /> Bornes GPS ({bornes.length})
                   </h3>
                   <div className="flex gap-1">
+                    {onFindBornes && bornes.length >= 3 && (
+                      <button
+                        onClick={onFindBornes}
+                        className="h-7 px-2.5 text-[12px] bg-emerald-600 hover:bg-emerald-700 text-white rounded-md flex items-center gap-1 font-semibold cursor-pointer"
+                        title="Se laisser guider jusqu'aux bornes sur le terrain"
+                      >
+                        <Navigation className="w-3.5 h-3.5" />
+                        <span>Aller aux bornes</span>
+                      </button>
+                    )}
                     <button
                       onClick={handleCopyCSV}
                       className="h-7 px-2 text-[12px] text-slate-600 hover:bg-slate-100 hover:text-slate-900 rounded-md flex items-center gap-1 font-medium cursor-pointer"
